@@ -3987,13 +3987,15 @@ const Camp = (() => {
     });
   }
   /* 전투가 끝난 뒤: 남은 병력을 적고, 이겼으면 일부를 되찾고 보상과 다음 고를 것을 정한다 */
-  function xSettle(X, S, rnd, guests) {
+  function xSettle(X, S, rnd, guests, C) {
     return withRealm(() => {
       const R = D.REALMS[X.realm], node = xNode(X, X.battle.node), P = X.P, win = S.over === 'win', lines = [];
       for (const u of S.units) if (u.side === 'ally' && X.troops[u.id] !== undefined) X.troops[u.id] = u.dead || u.gone ? 0 : u.troops;
-      X.merit = X.merit || {}; // 원정에서 세운 전공은 모아 두었다가 원정이 끝날 때 장수들에게 돌린다
+      X.merit = X.merit || {}; // 원정에서 세운 전공(전투마다 더해 간다)
       for (const m of G.merits(S)) if (m.total > 0) X.merit[m.id] = (X.merit[m.id] || 0) + Math.round(m.total * XP.merit);
-      lines.push('이 전투의 전공은 원정이 끝날 때 받습니다');
+      const pay = C ? xPay(C, X) : null; // 사당처럼 전투가 끝날 때마다 본게임의 장수들에게 들인다
+      if (!pay) lines.push('이 전투의 전공은 원정이 끝날 때 받습니다');
+      else if (pay.merit) lines.push(pay.banked ? `전공 합계 ${pay.merit.toLocaleString('ko-KR')} — 통일을 마친 판이라 맡겨 둡니다(다음 회차에 받습니다)` : `전공 합계 ${pay.merit.toLocaleString('ko-KR')} — 지금 판의 장수들이 바로 받았습니다`);
       X.battle = null;
       if (!win) { X.over = 'lose'; lines.unshift(`${node.name}에서 물러났습니다. 원정은 여기까지입니다`); return { win, lines }; }
       X.wins++; X.route.push(node.id);
@@ -4045,12 +4047,20 @@ const Camp = (() => {
     for (const g of X.got.guests) if (addGuest(C, g)) out.guests.push(g);
     if (X.over === 'win') { C.seals = (C.seals || 0) + XP.seals; out.seals = XP.seals; }
     /* 전공: 아직 하고 있는 판이면 바로 받고, 이미 통일해 끝낸 판이면 맡겨 두었다가 다음 회차에 그 장수가 내 편이 될 때 받는다 */
-    out.merit = 0; out.banked = !!C.won; out.merits = {};
+    out.banked = xPay(C, X).banked; out.merit = 0; out.merits = {}; // 전투마다 들이고 남은 몫(이 원정에서 얻은 동료의 것 따위)을 마저 들이고, 이 원정에서 받은 것을 모두 알린다
+    for (const id in X.given || {}) if (X.given[id] > 0) { out.merits[id] = X.given[id]; out.merit += X.given[id]; }
+    return out;
+  }
+  /* 원정에서 세운 전공을 본게임에 들인다(사당처럼 전투가 끝날 때마다 부른다). 이미 들인 몫은 X.given에 적어 두 번 주지 않는다.
+     아직 하고 있는 판이면 장수가 바로 받고, 이미 통일해 끝낸 판이면 맡겨 두었다가(C.bank) 다음 회차에 그 장수가 내 편이 될 때 받는다 */
+  function xPay(C, X) {
+    const out = { merit: 0, banked: !!C.won, merits: {} };
+    X.given = X.given || {};
     for (const id in X.merit || {}) {
-      const o = C.off[id], n = X.merit[id];
-      if (!o || o.faction !== D.PLAYER || !(n > 0)) continue;
-      if (C.won) { C.bank = C.bank || {}; C.bank[id] = (C.bank[id] || 0) + n; } else o.merit = (o.merit || 0) + n;
-      out.merit += n; out.merits[id] = n;
+      const o = C.off[id], n = (X.merit[id] || 0) - (X.given[id] || 0);
+      if (!o || o.faction !== D.PLAYER || !(n > 0)) continue; // 아직 내 장수가 아닌 동료의 몫은 원정이 끝나 합류할 때 들어온다
+      if (C.won) { C.bank = C.bank || {}; C.bank[id] = (C.bank[id] || 0) + n; } else { o.merit = (o.merit || 0) + n; o.fame = (o.fame || 0) + n; }
+      X.given[id] = (X.given[id] || 0) + n; out.merit += n; out.merits[id] = n;
     }
     return out;
   }
@@ -4130,7 +4140,7 @@ const Camp = (() => {
     CUSTOM, statSum, customCities, checkCustom, adopt, inherit, makeLegacy,
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
     SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
-    ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, pools,
+    ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, pools,
     newGame, stat, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
     fieldable, pactOn, envoy, pactChance, pactState, offerPact, breakPact, dateOf, power, UPKEEP, incomeOf, upkeepOf,
@@ -7665,7 +7675,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         <li><b>신살 강화</b>: 영웅의 사당에서 얻는 혼백으로 신살기를 ${D.GOD.up.max}단계까지 키웁니다(단계마다 위력 +${Math.round(D.GOD.up.mult * 100)}%, ${D.GOD.up.daysAt}단계에서 파갑 +1일). 강화 단계는 다음 회차로 이어집니다.</li>
         <li>쓰지 않고 남긴 전공은 통일할 때 절반이 다음 회차로 넘어갑니다.</li>
         <li><b>영웅의 사당</b>: 도움 창의 '영웅의 사당'에서 천명 하나를 바치고 옛 영웅(한신·장량·범증·유방·항우)과 열흘을 겨룹니다. 이기고 지는 것보다 준 피해가 보상을 정합니다 — 준 피해만큼 전공·병종 경험·금을 얻고, 무너뜨리면 1.5배입니다. 도시의 병력은 쓰지 않습니다.</li>
-        <li><b>원정</b>: 천하를 한 번 통일한 뒤, 도움 창의 '원정'에서 지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 계는 지상계(삼국지) → 잊혀진 고대(초한지) → 신선계(서유기) → 천상계(봉신연의) 순으로 열리고, 위로 갈수록 적이 강합니다. 관문마다 적 부대를 모두 무너뜨려야 하고, 병력은 이길 때마다 잃은 것의 35%만 돌아옵니다. 얻은 명품과 동료(계마다 둘까지)는 지금 판과 다음 회차로 이어집니다. 원정에서 세운 전공은 원정이 끝날 때 장수들이 받습니다 — 통일을 마친 판에서 떠났으면 맡겨 두었다가 다음 회차에 받습니다. 지금 하는 판은 원정과 따로 남습니다.</li>
+        <li><b>원정</b>: 천하를 한 번 통일한 뒤, 도움 창의 '원정'에서 지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 계는 지상계(삼국지) → 잊혀진 고대(초한지) → 신선계(서유기) → 천상계(봉신연의) 순으로 열리고, 위로 갈수록 적이 강합니다. 관문마다 적 부대를 모두 무너뜨려야 하고, 병력은 이길 때마다 잃은 것의 35%만 돌아옵니다. 얻은 명품과 동료(계마다 둘까지)는 지금 판과 다음 회차로 이어집니다. 원정에서 세운 전공은 사당처럼 전투가 끝날 때마다 지금 판의 장수들이 바로 받습니다 — 통일을 마친 판에서 떠났으면 맡겨 두었다가 다음 회차에 받습니다. 지금 하는 판은 원정과 따로 남습니다.</li>
         <li><b>그림자 군단</b>: 성장을 물려받은 판(2회차부터)에서 천하의 절반을 쥐면, 지난 회차에 그대가 키운 장수들이 '옛 ○○'이라는 이름으로 일어서 남은 세력 가운데 가장 큰 곳을 삼킵니다. 지난 회차의 성장·장비·병종·계략을 그대로 쓰고, 어떤 약조도 통하지 않습니다. 마지막 도시를 빼앗으면 사라지며 천명을 하나 더 얻습니다. 싸우다 투항해 내 편이 된 옛 장수는 그 판이 끝날 때까지 남지만, 다음 회차로는 넘어가지 않습니다.</li>
         <li>장수는 어느 병과로든 나설 수 있습니다. 병과마다 경험과 병종 단계가 따로 쌓입니다.</li>
         <li>${INF_NOTE}</li>
@@ -7859,6 +7869,20 @@ if (typeof module !== 'undefined') module.exports = Art32;
   const X_KEY = keyOf('samguk-exped', SLOT);
   let X = null;
   const legRec = () => store.get(LEGACY_KEY) || null;
+  /* 끝낸 판에서 맡겨 둔 원정 전공을 이 슬롯의 계승 기록에 맞춰 둔다(다른 계보의 기록에는 넣지 않는다 — 그때는 '이번 판만' 기록이 지닌다).
+     통일한 뒤에 얻은 동료처럼 기록에 없는 내 장수는 항목을 새로 만든다. leg을 받으면 고치기만 하고, 안 받으면 읽어서 고친 뒤 저장한다 */
+  function xBankKeep(leg) {
+    const own = !leg; leg = leg || legRec();
+    if (!leg || !C || !C.won || !C.kept || C.apart || !C.bank) return false;
+    let fresh = null; leg.offs = Object.assign({}, leg.offs);
+    for (const id in C.bank) { const o = C.off[id];
+      if (!o || o.faction !== D.PLAYER || !(C.bank[id] > 0)) continue;
+      if (!leg.offs[id]) { fresh = fresh || Camp.makeLegacy(Object.assign({}, C, { legacy: null })); if (!fresh[id]) continue; leg.offs[id] = fresh[id]; }
+      leg.offs[id] = Object.assign({}, leg.offs[id], { merit: Camp.carryOf(C, id) });
+    }
+    if (own) store.set(LEGACY_KEY, leg);
+    return true;
+  }
   const guestsNow = () => [...new Set((C.guests || []).concat((legRec() || {}).guests || []))];
   const loadX = () => { const x = store.get(X_KEY); X = x && x.v === 1 && Camp.xAdopt(x) ? x : null; return X; };
   const saveX = () => { if (X) store.set(X_KEY, X); else drop(X_KEY); };
@@ -7905,6 +7929,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
     back = back || (() => helpSheet());
     if (!X && !loadX()) return realmSheet(back);
     if (X.over) return xEndSheet(back);
+    if (C && Camp.xPay(C, X).merit) { saveX(); xBankKeep(); saveC(); render(); } // 전공을 원정 끝에 주던 때부터 하던 원정: 쌓여 있던 전공을 바로 들인다
     if (X.pick) return boonSheet(back);
     if (X.recruit) return recruitSheet(back);
     const R = D.REALMS[X.realm], v = Camp.xView(X, guestsNow()), b = X.boon || {};
@@ -7954,7 +7979,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
     BattleUI.open(X.battle.S, {
       title: X.battle.S.name,
       onSave: () => saveX(),
-      onFinish: S => { if (!X || !X.battle) return []; const r = Camp.xSettle(X, S, Math.random, guestsNow()); saveX(); return r.lines; },
+      onFinish: S => { if (!X || !X.battle) return []; const r = Camp.xSettle(X, S, Math.random, guestsNow(), C); saveX(); xBankKeep(); saveC(); return r.lines; },
       onClose: () => { BattleUI.close(); showCamp(); xSheet(back); },
     });
   }
@@ -8030,8 +8055,8 @@ if (typeof module !== 'undefined') module.exports = Art32;
         leg.guests = [...new Set((leg.guests || []).concat(X.got.guests))];
         const m = (leg.realms = Object.assign({}, leg.realms)), old = m[X.realm] || {};
         m[X.realm] = { clears: (old.clears || 0) + (win ? 1 : 0), best: Math.max(old.best || 0, win ? R.stages.length : X.stage) };
-        if (got.banked && C.kept && !C.apart) { leg.offs = Object.assign({}, leg.offs); // 끝낸 판의 원정 전공은 이 슬롯의 기록에 맡겨 둔다(다른 계보의 기록에는 넣지 않는다 — 그때는 '이번 판만' 기록이 지닌다)
-          for (const id in got.merits) if (leg.offs[id]) leg.offs[id] = Object.assign({}, leg.offs[id], { merit: Camp.carryOf(C, id) }); }
+        { xBankKeep(leg); // 끝낸 판의 원정 전공은 이 슬롯의 기록에 맡겨 둔다(다른 계보의 기록에는 넣지 않는다 — 그때는 '이번 판만' 기록이 지닌다)
+        }
         store.set(LEGACY_KEY, leg);
       }
       X.paid = got; saveX(); saveC(); render();
@@ -8044,7 +8069,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         ${X.got.relics.map(r => `<div class="srow"><div>명품</div><div><b style="color:#f5cf58">★ ${D.ITEMS[r].name}</b><i>${D.ITEMS[r].desc}${got.relics.includes(r) ? ' · 창고에 넣었습니다' : ' · 이미 가지고 있습니다'}</i></div><div></div></div>`).join('')}
         ${X.got.guests.map(g => `<div class="srow"><div>동료</div><div><b>${D.XOFF[g].name}</b><i>${D.XOFF[g].lore || ''}${got.guests.includes(g) ? ` · ${cname(C.off[g].city)}에 왔습니다` : ''}</i></div><div></div></div>`).join('')}
         ${got.seals ? `<div class="srow"><div>천명</div><div><b>천명 ${got.seals}</b><i>초월에 쓰입니다</i></div><div></div></div>` : ''}
-        ${got.merit ? `<div class="srow"><div>전공</div><div><b>전공 ${fmt(got.merit)}</b><i>${Object.keys(got.merits).sort((a, b) => got.merits[b] - got.merits[a]).map(id => `${oname(id)} +${fmt(got.merits[id])}`).join(' · ')}<br>${got.banked ? '통일을 마친 판이라 맡겨 둡니다. 다음 회차에서 그 장수가 내 편이 될 때 받습니다.' : '지금 판의 장수들이 바로 받았습니다.'}</i></div><div></div></div>` : ''}
+        ${got.merit ? `<div class="srow"><div>전공</div><div><b>전공 ${fmt(got.merit)}</b><i>${Object.keys(got.merits).sort((a, b) => got.merits[b] - got.merits[a]).map(id => `${oname(id)} +${fmt(got.merits[id])}`).join(' · ')}<br>${got.banked ? '통일을 마친 판이라 맡겨 둡니다. 다음 회차에서 그 장수가 내 편이 될 때 받습니다.' : '전투가 끝날 때마다 지금 판의 장수들이 바로 받았습니다.'}</i></div><div></div></div>` : ''}
       </div>
       ${X.got.relics.length + X.got.guests.length + (got.seals || 0) + (got.merit || 0) ? '' : '<p class="dim">이번에는 얻은 것이 없습니다.</p>'}
       <p class="note">${win ? `${(() => { const nx = Object.keys(D.REALMS).find(r => D.REALMS[r].need === X.realm), N = nx && D.REALMS[nx]; return N ? (N.stages ? `다음 계 <b>${N.name}</b>(${N.sub})의 길이 열렸습니다.` : `다음 계 ${N.name}의 길은 아직 준비 중입니다.`) : '가장 높은 계를 넘었습니다.'; })()} 같은 계에 다시 가서 남은 인물을 동료로 삼을 수도 있습니다.` : '원정대를 다시 꾸려 처음 관문부터 도전할 수 있습니다.'}</p>
