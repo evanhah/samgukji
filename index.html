@@ -2385,7 +2385,7 @@ const Camp = (() => {
     const L = C.legacy && C.legacy[id], o = C.off[id];
     if (!L || o.inh) return false;
     o.inh = true;
-    if (L.merit && !(D.OFF[id] || {}).shade) o.merit = (o.merit || 0) + L.merit; // 지난 판을 끝낸 뒤 원정에서 쌓은 전공(한 번만 들어온다)
+    if (L.merit && !(D.OFF[id] || {}).shade && !o.left) o.merit = (o.merit || 0) + L.merit; // 지난 판을 끝낸 뒤 원정에서 쌓은 전공(한 번만 들어온다)
     for (const k in L.up || {}) o.up[k] = Math.max(o.up[k] || 0, L.up[k]);
     o.brk = Math.max(o.brk || 0, L.brk || 0);
     o.tier = Object.assign({}, o.tier); o.xp = Object.assign({}, o.xp);
@@ -3855,6 +3855,31 @@ const Camp = (() => {
     if (ok) { C.off[tid].faction = D.PLAYER; C.off[tid].acted = true; inherit(C, tid); }
     return { ok, tried: true, rid };
   }
+  /* 풀어 주기: 원래 다른 세력의 장수였던 내 장수를 내보낸다 — 재야로 두거나(to 없음), 살아 있는 적 세력에 보낸다.
+     그 장수는 처음 모습으로 돌아간다(이번 회차에 올린 성장·장비·전공은 사라진다 — 돌파·초월이나 강화를 든 채 적이 되지 않게).
+     지난 회차까지의 계승 기록은 그대로 남아, 다시 내 편이 되면 되살아난다. 제 것이 아닌 명품은 창고로 돌아온다. */
+  const wasFoe = id => { const o = D.OFF[id], f = o && o.faction; return !!f && f !== D.PLAYER && !o.shade && !o.guest; };
+  const seatOf = (C, f) => { const r = D.FACTIONS[f].ruler, cs = citiesOf(C, f); return C.off[r] && C.off[r].faction === f && cs.includes(C.off[r].city) ? C.off[r].city : cs.sort((a, b) => C.cities[b].troops - C.cities[a].troops)[0]; };
+  function freeState(C, id) {
+    const o = C.off[id], can = !!o && o.faction === D.PLAYER && wasFoe(id) && !C.won && !C.lost && !C.battle && !C.invasion && !C.shrine;
+    if (!can) return { can: false, to: [], relics: [] };
+    const to = Object.keys(D.FACTIONS).filter(f => f !== D.PLAYER && f !== SHADOW.id && citiesOf(C, f).length)
+      .map(f => ({ id: f, name: fname(f), cities: citiesOf(C, f).length, seat: seatOf(C, f), home: f === D.OFF[id].faction })).sort((a, b) => (b.home - a.home) || b.cities - a.cities);
+    const relics = Object.keys(C.relic || {}).filter(r => C.relic[r] === id && D.RELICS[r] && D.RELICS[r].owner !== id);
+    return { can, to, relics, from: D.OFF[id].faction, city: o.city, mains: Object.keys(C.off).filter(k => C.off[k].deputy === id && C.off[k].faction === D.PLAYER) };
+  }
+  function freeOfficer(C, id, to) {
+    const st = freeState(C, id), t = to ? st.to.find(x => x.id === to) : null;
+    if (!st.can || (to && !t)) return false;
+    for (const r of st.relics) C.relic[r] = 'store';
+    for (const k in C.off) if (C.off[k].deputy === id) delete C.off[k].deputy;
+    if (C.outs) C.outs = C.outs.map(l => l.filter(x => x !== id)).filter(l => l.length);
+    if (C.bank) delete C.bank[id];
+    const name = D.OFF[id].name;
+    C.off[id] = Object.assign(blank(D.OFF[id]), { faction: t ? t.id : null, city: t ? t.seat : st.city, left: true }); // left: 한 번 내보낸 장수(맡겨 둔 원정 전공을 다시 받지 않는다)
+    note(C, t ? `${name}${josa(name, '을', '를')} ${t.name}에 ${t.home ? '돌려보냈습니다' : '보냈습니다'}` : `${name}${josa(name, '을', '를')} 풀어 주었습니다(${cname(st.city)}의 재야)`);
+    return true;
+  }
   /* 훈련: 그 도시에서 아직 움직이지 않은, 지휘가 가장 높은 아군 장수가 병사를 조련해 사기를 올린다 */
   const trainer = (C, cid) => officers(C, cid, D.PLAYER).filter(id => !C.off[id].acted).sort((a, b) => stat(C, b, 'lead') - stat(C, a, 'lead'))[0] || null;
   const drillGain = (C, id) => Math.round(6 + stat(C, id, 'lead') / 8); // 지휘 40 → 11, 76 → 16, 95 → 18
@@ -4162,7 +4187,7 @@ const Camp = (() => {
     CUSTOM, statSum, customCities, checkCustom, adopt, inherit, makeLegacy,
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
     SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
-    ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, pools,
+    ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, freeState, freeOfficer, pools,
     newGame, stat, statParts, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
     fieldable, pactOn, envoy, pactChance, pactState, offerPact, breakPact, dateOf, power, UPKEEP, incomeOf, upkeepOf,
@@ -7342,6 +7367,29 @@ if (typeof module !== 'undefined') module.exports = Art32;
     const sw = Camp.swornOf(C, id);
     return (hist + (sw.length ? `<div class="srow"><div>의형제</div><div><b>${names(sw)}</b><i>${D.FX_TEXT(D.SWORN.fx)}</i></div><div></div></div>` : '')) || '<p class="dim">아직 인연이 없습니다.</p>';
   };
+  /* 풀어 주기: 원래 다른 세력의 장수였던 내 장수를 재야로 두거나 적 세력에 보낸다(규칙은 camp.js) */
+  function freeSheet(id, back, done) {
+    const m = { to: undefined, armed: false };
+    const show = keep => {
+      const v = Camp.freeState(C, id); if (!v.can) return back();
+      const nm = oname(id), picked = m.to !== undefined, dest = m.to === '' ? '재야' : (v.to.find(t => t.id === m.to) || {}).name;
+      K.openSheet(`<h2>${nm} 풀어 주기</h2>
+        <p class="dim">원래 ${D.FACTIONS[v.from].name}의 장수입니다. 풀어 주면 <b>이번 회차에 올린 단련·장비·병종·계략과 가진 전공이 사라집니다.</b> 지난 회차까지의 성장 기록은 남아, 다시 내 편이 되면 되살아납니다.${v.relics.length ? ` 맡긴 명품(${v.relics.map(r => D.ITEMS[r].name).join('·')})은 창고로 돌아옵니다.` : ''}${v.mains.length ? ` ${v.mains.map(oname).join('·')}의 부장 자리가 비게 됩니다.` : ''}</p>
+        <h3>어디로 보낼까요</h3>
+        <div class="lst">
+          <button type="button" class="lrow" data-do="pick" data-to="" aria-pressed="${m.to === ''}"><span class="a"><b>재야로</b><i>${cname(v.city)}에 재야 장수로 남습니다. 다시 등용할 수 있고, 이 도시를 빼앗기면 적이 등용할 수도 있습니다.</i></span></button>
+          ${v.to.map(t => `<button type="button" class="lrow" data-do="pick" data-to="${t.id}" aria-pressed="${m.to === t.id}"><span class="a"><b>${t.name}${t.home ? '<span class="gr">원래 세력</span>' : ''}</b><i>도시 ${t.cities}곳 · ${cname(t.seat)}의 적 장수가 됩니다</i></span></button>`).join('')}
+        </div>
+        ${picked ? `<p class="dim">보낼 곳: <b>${dest}</b></p>` : ''}
+        ${m.armed ? `<p class="warn">한 번 더 누르면 풀어 줍니다. 되돌릴 수 없습니다.</p>` : ''}
+        <div class="row"><button type="button" class="btn" data-do="back">뒤로</button><button type="button" class="btn seal" data-do="go"${picked ? '' : ' disabled'}>${m.armed ? '정말 풀어 준다' : '풀어 준다'}</button></div>`,
+        { back: () => back(),
+          pick: b => { m.to = b.dataset.to; m.armed = false; K.Snd.play('select'); show(true); },
+          go: () => { if (!picked) return; if (!m.armed) { m.armed = true; K.Snd.play('deny'); return show(true); }
+            if (Camp.freeOfficer(C, id, m.to || null)) { K.Snd.play('gong'); saveC(); render(); done(); } else { K.Snd.play('deny'); back(); } } }, keep);
+    };
+    show(false);
+  }
   function swearSheet(id, back) {
     const list = Object.keys(C.off).filter(i => i !== id && C.off[i].faction === D.PLAYER && Camp.swearState(C, id, i).can).sort((a, b) => (C.off[b].fame || 0) - (C.off[a].fame || 0));
     K.openSheet(`<h2>${oname(id)}의 의형제</h2><p class="dim">가진 금 <b>${fmt(C.gold[D.PLAYER])}</b> · 한 번 맺으면 물릴 수 없습니다. 함께 출진하면 두 사람 모두 ${D.FX_TEXT(D.SWORN.fx)}.</p>
@@ -7480,9 +7528,11 @@ if (typeof module !== 'undefined') module.exports = Art32;
         ${s.faction === D.PLAYER ? `<h3>돌파와 초월</h3><p>돌파 <b>${brk.step}/${Camp.BREAK.steps}</b>${asc.done ? ` · 초월 <b>${asc.name}${asc.lv ? '+' + asc.lv : ''}</b>: ${asc.desc}${asc.lv ? `, 단련 상한 +${Camp.ASC.up.cap * asc.lv}` : ''}${asc.full ? '' : ` (강화하면 ${asc.nextDesc})`}` : ' · 초월할 때 다섯 갈래 가운데 하나를 고릅니다'}. 육성 창의 '돌파' 탭에서 합니다.</p>
           ${asc.done ? `<div class="row"><button type="button" class="btn" data-do="rekind"${(C.seals || 0) >= Camp.ASC.rekind ? '' : ' disabled'}>갈래 바꾸기 (천명 ${Camp.ASC.rekind})</button></div>` : ''}` : ''}
         <p class="note">단련은 전투에서 얻은 전공을 써서 능력치를 1씩 올립니다. 처음 수치에서 +${Camp.CAP_UP}까지이고, 돌파할 때마다 +${Camp.BREAK.add}씩 넓어집니다.</p>
+        ${Camp.freeState(C, id).can ? `<div class="row"><button type="button" class="btn" data-do="free">풀어 주기 (원래 ${D.FACTIONS[o.faction].name}의 장수)</button></div>` : ''}
         <div class="row"><button type="button" class="btn" data-do="back">뒤로</button></div>`,
         {
           back: () => back(),
+          free: () => freeSheet(id, () => show(false), () => back()),
           train: b => { if (Camp.train(C, id, b.dataset.k)) { K.Snd.play('select'); saveC(); show(true); } },
           learn: b => { if (Camp.learn(C, id, b.dataset.t)) { K.Snd.play('win'); saveC(); render(); show(true); } },
           gear: b => gearSheet(id, b.dataset.slot, () => show(false)),
@@ -7648,7 +7698,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.20 20:35'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.20 21:30'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -7700,6 +7750,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
           <h3>인사</h3>
           <ul>
             <li>도시에 재야 장수가 있으면 등용할 수 있습니다. 매력이 높은 장수가 설득할수록 잘 됩니다.</li>
+            <li>원래 다른 세력의 장수였던 내 장수는 장수 창 아래의 '풀어 주기'로 내보낼 수 있습니다. 재야로 두거나, 살아 있는 적 세력에 보냅니다. 이번 회차에 올린 성장과 장비는 사라지고(지난 회차까지의 기록은 남습니다), 맡긴 명품은 창고로 돌아옵니다.</li>
             <li>출진하거나 이동하거나 등용에 나선 장수는 그달 다른 일을 하지 못합니다.</li>
           </ul>`,
       war: () => `
