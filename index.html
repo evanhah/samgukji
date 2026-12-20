@@ -2560,6 +2560,12 @@ const Camp = (() => {
     if (f && f !== D.PLAYER && GROWS.includes(k)) v += D.OFF[id].shade ? Math.round(aiGrow(C, true) * SHADOW.grow) : aiGrow(C); // 적 장수는 달이 갈수록 자란다(그림자 군단의 옛 장수는 절반만)
     return v;
   }
+  /* 능력치가 어디서 왔는가: 처음 수치(base) + 단련(up) + 장비(gear) + 장비 강화(enh) (+ 적 장수가 달마다 자란 몫 grow) */
+  function statParts(C, id, k) {
+    const base = D.OFF[id][k], up = C.off[id].up[k] || 0, g = gearOf(C, id), enh = enhFx(C, id).stat[k] || 0;
+    let gear = 0; for (const sl in g) { const it = D.ITEMS[g[sl]]; if (it && it.stat && it.stat[k]) gear += it.stat[k]; }
+    return { base, up, gear, enh, grow: stat(C, id, k) - base - up - gear - enh };
+  }
   const GROWS = ['lead', 'war', 'int'];
   const timeGrow = C => { const t = C.turn || 0, [m, me] = GROW.mid, [l, le] = GROW.late;
     return Math.min(GROW.max, Math.floor(Math.min(t, m) / GROW.every) + Math.floor(Math.max(0, Math.min(t, l) - m) / me) + Math.floor(Math.max(0, t - l) / le)); };
@@ -4157,7 +4163,7 @@ const Camp = (() => {
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
     SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
     ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, pools,
-    newGame, stat, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
+    newGame, stat, statParts, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
     fieldable, pactOn, envoy, pactChance, pactState, offerPact, breakPact, dateOf, power, UPKEEP, incomeOf, upkeepOf,
     HOLD, planInvasion, defensePlan, defend, giveUp, trainCost, canTrain, train, recruiter, recruitChance, recruit, move };
@@ -7313,7 +7319,6 @@ if (typeof module !== 'undefined') module.exports = Art32;
     show(false, note);
   }
   // 능력치마다 하는 일
-  const ROLE = { lead: '부대 병력 상한 · 일반 공격과 방어', war: '일기토 · 기술의 위력 · 치명타', int: '계략과 저항 · 군기 속도 · 침공 탐지', pol: '상업 개발 · 모병과 투자 할인', cha: '징병 · 등용 · 적장 투항 · 시작 군기' };
   const PT = Game.PATH;
   const pathLine = (t, p) => { const P = D.PATHS[t][p]; return `${P.name}: ${D.tierName(t, 2, p)} ${P.t2} → ${D.tierName(t, 3, p)} ${P.t3}`; };
   const PATH_NOTE = `셋째 병종으로 오를 때 갈래를 고릅니다(나중에 금 ${fmt(Camp.REPATH)}으로 바꿀 수 있습니다). ${Object.keys(TYPES).map(t => `${TYPES[t].name} — ${pathLine(t, 'a')} / ${pathLine(t, 'b')}`).join('. ')}.`;
@@ -7437,9 +7442,11 @@ if (typeof module !== 'undefined') module.exports = Art32;
   function officerSheet(id, back) {
     const show = keep => {
       const o = D.OFF[id], s = C.off[id], tp = D.TEMPERS[o.kit], brk = Camp.breakState(C, id), asc = Camp.ascState(C, id);
+      const dv = s.faction === D.PLAYER ? Camp.deputyView(C, id) : null, dep = dv && dv.id && !dv.far ? dv.gain : null; // 부장이 얹는 몫(같은 도시에 있어 따라올 수 있을 때)
       const rows = Object.keys(D.STATS).map(k => {
-        const up = s.up[k] || 0, max = up >= Camp.capUp(C, id), cost = Camp.trainCost(C, id, k);
-        return `<div class="srow"><div>${D.STATS[k]}</div><div><b>${st(id, k)}</b>${up ? ` <span class="dim">(+${up})</span>` : ''} <span class="dim">/ 상한 ${o[k] + Camp.capUp(C, id)}</span><i>${ROLE[k]}</i></div>
+        const up = s.up[k] || 0, cap = Camp.capUp(C, id), max = up >= cap, cost = Camp.trainCost(C, id, k), q = Camp.statParts(C, id, k), d = dep ? dep[k] || 0 : 0, add = q.up + q.gear + q.enh + d;
+        const parts = [`단련 +${q.up}/${cap}`, q.gear ? `장비 +${q.gear}` : '', q.enh ? `강화 +${q.enh}` : '', d ? `부장 +${d}` : ''].filter(Boolean).map(x => `<span style="white-space:nowrap">${x}</span>`).join(' · '); // 항목 안에서는 줄이 갈리지 않게
+        return `<div class="srow"><div>${D.STATS[k]}</div><div><b>${q.base + add}</b> <span class="dim">(${q.base} + ${add})</span><i>${parts}</i></div>
           <button type="button" class="btn sm" data-do="train" data-k="${k}"${Camp.canTrain(C, id, k) ? '' : ' disabled'}>${max ? '상한' : `단련 ${cost}`}</button></div>`;
       }).join('');
       const tags = [Object.keys(TYPES).map(t => tierName(id, t)).join('/'), ...(st(id, 'int') >= Game.SAGE.need ? ['책사'] : []), ...Camp.traitsOf(C, id).map(t => Game.TRAITS[t]), s.faction ? cname(s.city) : '재야'].join(' · ');
@@ -7450,16 +7457,15 @@ if (typeof module !== 'undefined') module.exports = Art32;
       }).join('');
       K.openSheet(`<h2>${o.name}${grade(id)}</h2><p class="dim">${tags}</p><p>가진 전공 <b>${fmt(s.merit)}</b></p>
         ${s.faction === D.PLAYER ? rows : `<p>${line5(id)}</p>`}
-        ${s.faction === D.PLAYER ? `<h3>병과</h3>${ranks}<p class="note">전투에 나서면 그때 쓴 병과에 경험이 쌓입니다(참전 ${Camp.RANK.join}, 준 피해 ${Camp.RANK.per}명당 1, 승리 ${Camp.RANK.win}). 치료·격려·혼란 같은 계략의 공도 준 피해처럼 칩니다. 승급하면 한 단계마다 주는 피해 +${Math.round(Game.TIER.atk * 100)}%, 받는 피해 −${Math.round(Game.TIER.def * 100)}%이고, 마지막 단계에서 보병은 반격 강화, 기병은 이동 +1, 궁병은 사거리 +1을 얻습니다. ${ELITE_NOTE} ${INF_NOTE} 어느 병과로든 나설 수 있습니다.</p>
+        ${s.faction === D.PLAYER ? `<h3>병과</h3>${ranks}
           ${Object.keys(TYPES).filter(t => Camp.tierOf(C, id, t) >= PT.from).map(t => { const p = Camp.pathOf(C, id, t), q = p === 'a' ? 'b' : 'a';
             return `<div class="srow"><div>${TYPES[t].name}</div><div><b>${D.PATHS[t][p].name}</b> 갈래<i>${pathLine(t, p)}</i></div><button type="button" class="btn sm" data-do="repath" data-t="${t}"${C.gold[D.PLAYER] >= Camp.REPATH ? '' : ' disabled'}>${D.PATHS[t][q].name}으로 금 ${fmt(Camp.REPATH)}</button></div>`; }).join('')}
-          <p class="note">${PATH_NOTE}</p>
-          <h3>계략</h3>${ART_KEY}${artChips(id, show.art, true)}<p class="note">계략 이름을 누르면 설명과 익히는 값, 못 익히는 까닭이 나옵니다. ${ART_NOTE}</p>` : ''}
+          <h3>계략</h3>${ART_KEY}${artChips(id, show.art, true)}<p class="note">계략 이름을 누르면 설명과 익히는 값이 나옵니다.</p>` : ''}
         ${s.faction === D.PLAYER ? `<h3>특기</h3>${Object.keys(Camp.LEARN).map(t => { const L = Camp.learnState(C, id, t), need = Object.keys(L.need).map(k => `${D.STATS[k]} ${L.need[k]} 이상`).join(', ');
           return `<div class="srow"><div>${Game.TRAITS[t]}</div><div class="dim">${L.has ? '익혔습니다' : need}</div><button type="button" class="btn sm" data-do="learn" data-t="${t}"${L.ok ? '' : ' disabled'}>${L.has ? '보유' : `금 ${fmt(L.cost)}`}</button></div>`; }).join('')}` : ''}
         ${s.faction === D.PLAYER ? `<h3>장비</h3>${Object.keys(D.SLOTS).map(sl => { const cur = Camp.gearOf(C, id)[sl], it = cur ? D.ITEMS[cur] : null;
           const e = Camp.enhState(C, id, sl);
-          return `<div class="srow"><div>${D.SLOTS[sl]}</div><div>${it ? `<b>${it.relic ? '★ ' : ''}${it.name}${e.lv ? ` +${e.lv}` : ''}</b><i>${it.desc}${e.now ? `<br>강화: ${e.now}` : ''}</i>` : `<span class="dim">없음${e.lv ? ` (강화 +${e.lv}은 장비를 끼우면 살아납니다)` : ''}</span>`}</div><button type="button" class="btn sm" data-do="gear" data-slot="${sl}">${it ? '바꾸기·강화' : '사기'}</button></div>`; }).join('')}<p class="note">${ENH_ALL}</p>` : ''}
+          return `<div class="srow"><div>${D.SLOTS[sl]}</div><div>${it ? `<b>${it.relic ? '★ ' : ''}${it.name}${e.lv ? ` +${e.lv}` : ''}</b><i>${it.desc}${e.now ? `<br>강화: ${e.now}` : ''}</i>` : `<span class="dim">없음${e.lv ? ` (강화 +${e.lv}은 장비를 끼우면 살아납니다)` : ''}</span>`}</div><button type="button" class="btn sm" data-do="gear" data-slot="${sl}">${it ? '바꾸기·강화' : '사기'}</button></div>`; }).join('')}` : ''}
         ${s.faction === D.PLAYER ? (() => { const v = Camp.deputyView(C, id);
           return `<h3>부장</h3><div class="srow"><div>부장</div><div>${v.id ? `<b>${v.name}</b><i>${gainText(v.gain)}${v.gain.traits.length ? ' · ' + v.gain.traits.map(t => Game.TRAITS[t]).join('·') : ''}${v.far ? '<br>다른 도시에 있어 지금은 따라오지 못합니다' : ''}</i>` : '<span class="dim">없음</span>'}${v.boss ? `<i>이 장수는 ${D.OFF[v.boss].name}의 부장입니다</i>` : ''}</div><button type="button" class="btn sm" data-do="deputy">${v.id ? '바꾸기' : '정하기'}</button></div>`; })() : ''}
         <h3>인연</h3>${bondRows(id)}
@@ -7642,115 +7648,174 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.20 09:04'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
-  function helpSheet() {
-    let armed = false;
-    K.openSheet(`<h2>전략 화면</h2>
-      <p><b>${D.SCENARIO.name}</b>: ${D.SCENARIO.desc}</p>
-      <p>지도의 도시 ${Object.keys(D.CITIES).length}곳을 모두 차지하면 통일입니다. 한 달이 한 차례입니다. 지도는 위아래·좌우로 밀어서 봅니다.</p>
-      <h3>내정</h3>
-      <ul>
-        <li>도시마다 방침(균형·개발·징병)을 정해 두면, 그달에 따로 움직이지 않은 장수들이 알아서 일합니다.</li>
-        <li>도시를 고르지 않았을 때의 '내정'(전체 도시)에서 모든 도시의 방침을 한 화면에서 바꾸고, 한 번에 훈련할 수 있습니다.</li>
-        <li>개발은 정치가 높을수록 상업이 많이 오르고(상업이 높아질수록 더디게 오릅니다), 징병은 매력이 높을수록 병력이 많이 모입니다. 방침 징병은 그달 수입에서 유지비를 내고 남는 금만 씁니다.</li>
-        <li>매달 도시의 상업 × 8만큼 금이 들어옵니다.</li>
-        <li>병사 1,000명에 달마다 유지비 금 ${Camp.UPKEEP * 1000}이 나갑니다. 금이 바닥나면 병사가 달아납니다. 병력은 수입이 감당하는 만큼만 거느릴 수 있습니다.</li>
-        <li>도시 하나가 거느리는 병력은 ${fmt(Camp.CITY_MAX)}까지입니다.</li>
-      </ul>
-      <h3>금 쓰는 곳</h3>
-      <ul>
-        <li>내정 창: 모병, 상업 투자, 말과 활 구입.</li>
-        <li>장수 창: 장비(무기·말·갑옷·병서), 병종 승급, 특기. 좋은 장비일수록 상업이 높은 도시(50·70·90 이상)에서만 팝니다.</li>
-        <li>장비 강화: 육성 창의 '강화' 탭이나 장비 창에서 합니다. ${ENH_ALL} 세 번째 단계마다 특수 효과(모든 공격 +${pc(EN.atk)}%, 이동 +${EN.move}, 막기 ${pc(EN.dodge)}%, 재기)가 붙습니다.</li>
-        <li>인사 창의 '장비 일괄 구매': 장수를 여럿 골라 같은 물건을 한 번에 사서 끼웁니다.</li>
-        <li>적 도시의 외교: 금을 보내 ${Camp.PACT.months}달 불가침을 맺습니다. 그동안 서로 치지 않습니다.</li>
-        <li>인사: 재야 장수 등용.</li>
-      </ul>
-      <h3>말과 활</h3>
-      <ul>
-        <li>기병은 말, 궁병은 활이 병사 수만큼 있어야 편성됩니다. 보병은 따로 들지 않습니다.</li>
-        <li>말은 1,000필에 금 ${Camp.armsCost('horse', 1000)}, 활은 1,000장에 금 ${Camp.armsCost('bow', 1000)}입니다. 싸움에서 잃은 병사의 몫은 돌아오지 않습니다.</li>
-      </ul>
-      <h3>능력치</h3>
-      <ul>
-        <li>지휘: 부대가 거느리는 병력 상한, 전투의 일반 공격과 방어.</li>
-        <li>무력: 일기토, 특수 공격과 필살기의 위력, 치명타 확률(상대보다 무력이 높을수록 잘 터집니다. 일반 공격·반격·기술 모두).</li>
-        <li>지력: 화계와 계략 저항, 군기가 차는 속도. 지력 ${Camp.SCOUT_INT} 이상인 장수가 있는 도시는 침공을 한 달 먼저 알아챕니다.</li>
-        <li>지력 ${Game.SAGE.need} 이상이면 책사입니다. 싸움터에서 가장 지력이 높은 책사가 군사가 되어 아군 전체의 공격을 올리고, 군기를 써서 혼란·격려·치료 계략을 씁니다.</li>
-        <li>정치: 상업 개발. 그 도시에서 정치가 가장 높은 장수가 모병과 투자 비용을 깎습니다(최대 25%).</li>
-        <li>매력: 징병과 등용. 총대장의 매력이 높으면 아군이 군기를 채운 채 싸움을 시작하고, 이긴 뒤 적장이 투항하기도 합니다(최대 35%).</li>
-      </ul>
-      <h3>인사</h3>
-      <ul>
-        <li>도시에 재야 장수가 있으면 등용할 수 있습니다. 매력이 높은 장수가 설득할수록 잘 됩니다.</li>
-        <li>전투에서 얻은 전공으로 장수를 단련해 능력치를 올립니다. 금으로는 특기를 익힙니다. 도시를 고르지 않았을 때의 '육성'이나 인사 창의 '전체 육성'에서 세력의 모든 장수를 한 화면에 놓고 단련하고 병종을 승급합니다.</li>
-        <li>기술(특수 공격·필살기)은 그 전투에 들고 나온 병과가 정합니다. 장수마다 기질이 하나 있어 어느 병과의 기술에든 얹힙니다(장비는 군기 꺾기, 관우는 위력 증가 등).</li>
-        <li>능력치 하나를 상한까지 단련하면 돌파할 수 있습니다. 초월한 장수의 무력이 ${D.GOD.need} 이상이면 전투마다 한 번 신살기를 씁니다(필살기의 두 배가 넘는 방어 불능의 일격 + 파갑). 돌파 세 번을 마친 장수는 천명을 써서 초월하고, 초월한 뒤에는 천명과 금으로 초월 강화(+${Camp.ASC.up.max}까지)를 합니다. 초월하는 장수의 수에는 제한이 없습니다. 천명은 한 세력을 멸망시킬 때마다 하나 얻습니다.</li>
-        <li>초월할 때 다섯 갈래(패왕·무신·신산·명재상·인망) 가운데 하나를 <b>고릅니다</b>. 장수 창에서 천명 ${Camp.ASC.rekind}개로 바꿀 수 있습니다. 명재상은 머무는 도시의 유지비를 줄이고 수입을 늘리며, 인망은 총대장일 때 아군의 처음 군기를 올리고 원정에서 동료를 한 명 더 데려옵니다.</li>
-        <li><b>부장</b>: 장수 창에서 장수마다 부장 한 명을 정합니다. 같은 도시에 있고 그 전투에 직접 나서지 않으면 부장의 지휘·무력·지력 가운데 가장 높은 것 하나의 ${Math.round(Camp.DEPUTY.share * 100)}%와 특기가 부대에 얹히고, 부장도 전공의 ${Math.round(Camp.DEPUTY.merit * 100)}%를 받습니다. 부장은 전장에 따로 나오지 않고 힘만 보태며, 장수가 이동하거나 도시를 점령해 옮겨 가면 같은 도시에 있던 부장도 자동으로 따라갑니다(떠나는 도시가 비어도 따라가니, 빈 도시는 옆 도시의 원군으로 지키세요). 사당과 원정에는 도시가 달라도 힘을 보탭니다. 부장의 장비는 부장의 능력치를 올리는 만큼만 보탬이 되고, 장비의 다른 효과(공격·방어·막기·이동, 명품의 덤)는 넘어오지 않습니다.</li>
-        <li>'장수' 창 위쪽의 <b>부장 편성</b>에서 내 장수 전체의 부장을 한 번에 보고 정하며(빈 자리 자동 채우기), <b>전체 장비</b>에서 도시를 가리지 않고 장수를 골라 장비를 사 주거나 강화합니다. <b>장수 이동</b>에서는 어느 도시의 장수든 골라 한 도시로 한꺼번에 보내고(내 도시끼리 길이 이어져 있어야 합니다), 주장과 떨어진 부장을 한 번에 주장 곁으로 보냅니다. '재야' 탭에서는 온 천하의 재야 장수가 어느 도시에 있는지 봅니다.</li>
-        <li><b>신살 강화</b>: 영웅의 사당에서 얻는 혼백으로 신살기를 ${D.GOD.up.max}단계까지 키웁니다(단계마다 위력 +${Math.round(D.GOD.up.mult * 100)}%, ${D.GOD.up.daysAt}단계에서 파갑 +1일). 강화 단계는 다음 회차로 이어집니다.</li>
-        <li>쓰지 않고 남긴 전공은 통일할 때 절반이 다음 회차로 넘어갑니다.</li>
-        <li><b>영웅의 사당</b>: 도움 창의 '영웅의 사당'에서 천명 하나를 바치고 옛 영웅(한신·장량·범증·유방·항우)과 열흘을 겨룹니다. 이기고 지는 것보다 준 피해가 보상을 정합니다 — 준 피해만큼 전공·병종 경험·금을 얻고, 무너뜨리면 1.5배입니다. 도시의 병력은 쓰지 않습니다.</li>
-        <li><b>원정</b>: 천하를 한 번 통일한 뒤, 도움 창의 '원정'에서 지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 계는 지상계(삼국지) → 잊혀진 고대(초한지) → 신선계(서유기) → 천상계(봉신연의) 순으로 열리고, 위로 갈수록 적이 강합니다. 관문마다 적 부대를 모두 무너뜨려야 하고, 병력은 이길 때마다 잃은 것의 35%만 돌아옵니다. 얻은 명품과 동료(계마다 둘까지)는 지금 판과 다음 회차로 이어집니다. 원정에서 세운 전공은 사당처럼 전투가 끝날 때마다 지금 판의 장수들이 바로 받습니다 — 통일을 마친 판에서 떠났으면 맡겨 두었다가 다음 회차에 받습니다. 지금 하는 판은 원정과 따로 남습니다.</li>
-        <li><b>그림자 군단</b>: 성장을 물려받은 판(2회차부터)에서 천하의 절반을 쥐면, 지난 회차에 그대가 키운 장수들이 '옛 ○○'이라는 이름으로 일어서 남은 세력 가운데 가장 큰 곳을 삼킵니다. 지난 회차의 성장·장비·병종·계략을 그대로 쓰고, 어떤 약조도 통하지 않습니다. 마지막 도시를 빼앗으면 사라지며 천명을 하나 더 얻습니다. 싸우다 투항해 내 편이 된 옛 장수는 그 판이 끝날 때까지 남지만, 다음 회차로는 넘어가지 않습니다.</li>
-        <li>장수는 어느 병과로든 나설 수 있습니다. 병과마다 경험과 병종 단계가 따로 쌓입니다.</li>
-        <li>${INF_NOTE}</li>
-        <li>병종 갈래: ${PATH_NOTE}</li>
-        <li>명품: 하나뿐인 장비 ${Object.keys(D.RELICS).length}가지를 이름난 장수들이 지니고 있습니다. 전투에서 그 부대를 무너뜨리고 이기면 얻고, 장비 창에서 누구에게든 끼울 수 있으며, 다음 회차로 이어집니다. '소식' 창의 명품 단추에서 누가 무엇을 지녔는지 봅니다.</li>
-        <li>인연: 도원결의처럼 정해진 사람들이 함께 출진하면 효과가 붙습니다. 장수 창에서 내 장수끼리 의형제를 맺어 줄 수도 있습니다.</li>
-        <li>세력 특성: 세력마다 고유한 효과가 하나씩 있습니다('소식' 창에서 봅니다). 전투 효과는 적 세력의 장수에게도 붙습니다.</li>
-        <li>외교: 불가침을 맺은 세력과는 동맹으로 나아갈 수 있습니다(침공받으면 원군, 금을 주면 대신 출병). 약한 이웃에게는 항복을 권하고, 이간으로 두 세력을 싸우게 할 수 있습니다.</li>
-        <li>특수 계략(육성 창의 '계략' 탭): ${ART_NOTE}</li>
-        <li>공성전: 지키는 쪽이 야전에 낼 병력이 공격군의 ${Math.round(Camp.SIEGE.hide * 100)}%에 못 미치면 적은 성에 틀어박힙니다. 성문을 부숴야 들어갈 수 있지만, 총대장을 꺾으면 남은 병력과 상관없이 성이 떨어집니다. 내가 지킬 때는 야전과 농성 가운데 고릅니다.</li>
-        <li>전투에 나서면 그 병과의 경험이 쌓이고, 경험이 차면 금을 내고 다음 병종으로 승급합니다. 보병 ${D.TIERS.inf.join(' → ')}, 기병 ${D.TIERS.cav.join(' → ')}, 궁병 ${D.TIERS.arc.join(' → ')}.</li>
-      </ul>
-      <h3>사기와 훈련</h3>
-      <ul>
-        <li>도시의 병력에는 사기가 있습니다. 사기가 높으면 전투에서 주는 피해가 늘고 받는 피해가 줍니다. 60이 기준입니다.</li>
-        <li>갓 모은 병사(징병, 모병)는 사기 ${Camp.MORALE.recruit}으로 들어와 병력 수에 따라 섞입니다.</li>
-        <li>내정 창의 훈련으로 지휘가 높은 장수가 사기를 올립니다. 방침을 훈련으로 두면 남은 장수들이 달마다 조련합니다.</li>
-        <li>싸움에서 이긴 군은 사기 +${Camp.MORALE.win}, 진 군은 ${Camp.MORALE.lose}입니다. 점령한 도시에 남아 있던 병사 절반은 사기 ${Camp.MORALE.captive}으로 편입됩니다.</li>
-      </ul>
-      <h3>출진</h3>
-      <ul>
-        <li>길이 이어진 적 도시로 장수 ${Camp.MAX_SQUAD}명까지 보냅니다. 병과는 출진할 때 고릅니다.</li>
-        <li>적 도시와 이웃한 아군 도시가 여럿이면 그 장수들을 한데 모아 함께 칠 수 있습니다(합동 출진). 장수는 저마다 제 도시의 병력을 이끕니다.</li>
-        <li>${Camp.AID.from}달이 지나면 적도 이웃 도시에서 원군을 보내고, 두 도시가 함께 쳐들어오기도 합니다.</li>
-        <li>한 부대의 병력 상한은 그 장수의 지휘 × ${Camp.SQUAD_PER_LEAD}입니다(지휘 100이면 ${fmt(Camp.squadCap(100))}).</li>
-        <li>도시 병력 상한 ${fmt(Camp.CITY_MAX)}은 아군 도시에만 있습니다. 적 도시는 살림이 버티는 만큼 병력을 쌓고, 계승 회차마다 적 부대의 병력 상한이 ${fmt(Camp.ROUND.squad)}씩 늘어납니다.</li>
-        <li><b>8회차부터의 적</b>: ① 회차마다 능력 +${Camp.ROUND.stat2}, 부대 상한 +${fmt(Camp.ROUND.squad2)}(7회차까지는 +${Camp.ROUND.stat}, +${fmt(Camp.ROUND.squad)}) ② 장비 강화가 한두 단계 더 높고, 판 첫머리에 승급하지 않는 말미가 ${Camp.HARD.grace[0]}달에서 ${Camp.HARD.grace[1]}달(10회차부터 ${Camp.HARD.grace[2]}달)로 줄며, 9회차부터 회차마다 정예가 하나 더 붙습니다 ③ <b>진형</b>: 방원진(받는 피해 −12%)·학익진(협공 +15%)·봉시진(기병 +18%) 가운데 하나를 폅니다. 총대장 ${Camp.HARD.form.r}칸 안(금빛 점선)의 부대에만 듣고, 적 부대의 절반을 무너뜨리면 풀립니다 ④ <b>목책과 함정</b>: 내가 쳐들어간 야전에 놓입니다. 목책은 옆에서 쳐서 부수고, 함정에 들어서면 병력 ${Math.round(Camp.HARD.trap.loss * 100)}%와 군기 ${Camp.HARD.trap.zeal}을 잃고 그 차례를 쉽니다(함정 칸을 지나서 갈 수는 없습니다) ⑤ <b>늦은 원군</b>: 싸움터 곁에 적의 다른 도시가 있으면 ${Camp.HARD.late.day}일째에 1부대(10회차부터 2부대)가 적 본진 쪽 가장자리로 들어옵니다. 출진 창에 미리 나옵니다 ⑥ <b>최후의 저항</b>: 세력의 마지막 도시에서는 수비 부대가 ${6 + Camp.HARD.stand.extra}까지 나오고, 사기가 가득하며, 군주가 표식(배수진·권토중래·독전)을 두릅니다. 내 도시로 쳐들어온 적은 10회차부터 진형을 펴고 원군을 부릅니다(목책과 함정은 놓지 않습니다). 원정·사당·그림자 군단은 그대로입니다.</li>
-        <li><b>군세</b>: 도시가 ${Camp.HOST.from}곳을 넘는 적 세력은 넘는 도시마다 부대 병력 상한이 ${Math.round(Camp.HOST.per * 100)}%씩 늘어납니다(${Math.round(Camp.HOST.max * 100)}%까지). 적 도시를 눌러 보면 나옵니다. 큰 세력은 커지기 전에 꺾거나, 도시를 빼앗아 힘을 빼세요.</li>
-        <li>적 장수는 달이 갈수록 자랍니다. 처음 두 해는 ${Camp.GROW.every}달마다, 그 뒤 네 해는 ${Camp.GROW.mid[1]}달마다, 일곱째 해부터는 ${Camp.GROW.late[1]}달마다 능력이 1씩 오릅니다(+${Camp.GROW.max}까지). 판을 오래 끌수록 적이 빨리 강해집니다.</li>
-        <li>같은 전장이라도 싸울 때마다 생김새가 조금 다릅니다(좌우가 뒤집히거나 숲의 자리가 바뀝니다). 공성전은 늘 같습니다.</li>
-        <li>병종을 승급하면 부대의 겉모습도 바뀝니다: 1단계 금빛 투구 띠, 2단계 금빛 견갑(기병은 말 갑옷), 3단계 등 뒤의 깃발과 금빛 투구, 정예 등급은 금빛 테두리. 적도 같아서 겉모습으로 등급을 가늠할 수 있습니다.</li>
-        <li>물려받아 시작한 판(2회차부터)에서는 적 장수도 장비를 갖춥니다. 장비의 등급은 두 회차마다 하나씩 올라 8회차부터 가장 좋은 것(신검·한혈마·신갑)이 되고, 강화는 내 강화 상한의 8분의 1만큼 따라옵니다${C && Camp.foeGrade(C) ? ` (지금 ${Camp.foeGrade(C)}등급 · 강화 +${Camp.foeEnh(C)})` : ''}. 그림자 군단과 원정의 적은 해당하지 않습니다.</li>
-        <li>기록·백업(이 창 아래): 슬롯 ${SLOTS}개에 판과 계승 기록을 따로 두고, 내보내기로 받은 글을 다른 기기에서 불러올 수 있습니다.</li>
-        <li>적도 부대 상한만큼만 싸움터에 나오고, 나머지는 성에 남습니다. 야전에서 이겨도 살아남은 아군이 성에 남은 적보다 적으면 함락하지 못합니다. 그래도 적의 사기는 떨어지고 싸움터에서 잃은 병력은 돌아오지 않습니다.</li>
-        <li>이기면 도시와 금을 얻고, 적 장수들은 가까운 제 도시로 물러납니다. 세력이 멸망하면 그 장수들은 재야가 됩니다.</li>
-        <li>출진하거나 이동하거나 등용에 나선 장수는 그달 다른 일을 하지 못합니다.</li>
-      </ul>
-      <h3>침공</h3>
-      <ul>
-        <li>석 달이 지나면 적이 쳐들어오기 시작합니다. 이웃한 적보다 병력이 적거나 장수가 없는 도시를 노립니다.</li>
-        <li>출진할 때 보낼 병력을 정해 수비대를 남길 수 있습니다.</li>
-        <li>침공을 받으면 맞서 싸우거나 이웃 도시로 물러납니다. 수비전은 15일을 버티면 이깁니다.</li>
-        <li>이웃한 아군 도시의 장수를 원군으로 부를 수 있습니다. 원군은 제 도시의 병력을 이끌고 와서 싸운 뒤 돌아갑니다.</li>
-        <li>아군의 도시가 늘수록 적은 더 자주, 더 과감하게 쳐들어옵니다. 적 장수도 달이 갈수록 능력치와 병종이 오릅니다.</li>
-        <li>야전에서 져도 성에 남겨 둔 병력이 적의 남은 병력보다 많으면 성은 넘어가지 않습니다.</li>
-        <li>다른 세력끼리도 싸워 도시를 빼앗습니다. 지도 밖 일은 '소식'에서 봅니다.</li>
-      </ul>
-      <div class="row"><button type="button" class="btn" data-do="shrine">영웅의 사당</button><button type="button" class="btn" data-do="realm">원정 (다른 계로)</button></div>
-      <p class="dim" style="text-align:center;margin-top:10px">버전 12-20 17:25</p>
-      <div class="row"><button type="button" class="btn" data-do="rec">기록·백업</button><button type="button" class="btn" data-do="reset">새 게임</button><button type="button" class="btn seal" data-do="close">닫기</button></div>
-      <p class="dim" style="text-align:right;margin:6px 0 0">판 ${BUILD}</p>`,
-      {
-        close,
-        rec: () => recordSheet(() => helpSheet()),
-        reset: () => startSheet(false),
-        realm: () => realmSheet(() => helpSheet()),
-        shrine: () => shrineSheet(() => helpSheet()),
-      });
+  const BUILD = '12.20 17:55'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  function helpSheet(tab) {
+    const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
+    const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
+    /* 탭마다의 글: 누른 탭의 것만 만든다 */
+    const body = {
+      basic: () => `
+    <p><b>${D.SCENARIO.name}</b>: ${D.SCENARIO.desc}</p>
+    <p>지도의 도시 ${Object.keys(D.CITIES).length}곳을 모두 차지하면 통일입니다. 한 달이 한 차례입니다. 지도는 위아래·좌우로 밀어서 봅니다.</p>
+          <h3>금 쓰는 곳</h3>
+          <ul>
+            <li>내정 창: 모병, 상업 투자, 말과 활 구입.</li>
+            <li>장수 창: 장비(무기·말·갑옷·병서), 병종 승급, 특기. 좋은 장비일수록 상업이 높은 도시(50·70·90 이상)에서만 팝니다.</li>
+            <li>인사 창의 '장비 일괄 구매': 장수를 여럿 골라 같은 물건을 한 번에 사서 끼웁니다.</li>
+            <li>적 도시의 외교: 금을 보내 ${Camp.PACT.months}달 불가침을 맺습니다. 그동안 서로 치지 않습니다.</li>
+            <li>인사: 재야 장수 등용.</li>
+          </ul>
+          <h3>세력과 외교</h3>
+          <ul>
+            <li>세력 특성: 세력마다 고유한 효과가 하나씩 있습니다('소식' 창에서 봅니다). 전투 효과는 적 세력의 장수에게도 붙습니다.</li>
+            <li>외교: 불가침을 맺은 세력과는 동맹으로 나아갈 수 있습니다(침공받으면 원군, 금을 주면 대신 출병). 약한 이웃에게는 항복을 권하고, 이간으로 두 세력을 싸우게 할 수 있습니다.</li>
+            <li>다른 세력끼리도 싸워 도시를 빼앗습니다. 지도 밖 일은 '소식'에서 봅니다.</li>
+          </ul>
+          <h3>기록</h3>
+          <ul>
+            <li>기록·백업(이 창 아래): 슬롯 ${SLOTS}개에 판과 계승 기록을 따로 두고, 내보내기로 받은 글을 다른 기기에서 불러올 수 있습니다.</li>
+          </ul>`,
+      home: () => `
+          <h3>내정</h3>
+          <ul>
+            <li>도시마다 방침(균형·개발·징병)을 정해 두면, 그달에 따로 움직이지 않은 장수들이 알아서 일합니다.</li>
+            <li>도시를 고르지 않았을 때의 '내정'(전체 도시)에서 모든 도시의 방침을 한 화면에서 바꾸고, 한 번에 훈련할 수 있습니다.</li>
+            <li>개발은 정치가 높을수록 상업이 많이 오르고(상업이 높아질수록 더디게 오릅니다), 징병은 매력이 높을수록 병력이 많이 모입니다. 방침 징병은 그달 수입에서 유지비를 내고 남는 금만 씁니다.</li>
+            <li>매달 도시의 상업 × 8만큼 금이 들어옵니다.</li>
+            <li>병사 1,000명에 달마다 유지비 금 ${Camp.UPKEEP * 1000}이 나갑니다. 금이 바닥나면 병사가 달아납니다. 병력은 수입이 감당하는 만큼만 거느릴 수 있습니다.</li>
+            <li>도시 하나가 거느리는 병력은 ${fmt(Camp.CITY_MAX)}까지입니다.</li>
+          </ul>
+          <h3>말과 활</h3>
+          <ul>
+            <li>기병은 말, 궁병은 활이 병사 수만큼 있어야 편성됩니다. 보병은 따로 들지 않습니다.</li>
+            <li>말은 1,000필에 금 ${Camp.armsCost('horse', 1000)}, 활은 1,000장에 금 ${Camp.armsCost('bow', 1000)}입니다. 싸움에서 잃은 병사의 몫은 돌아오지 않습니다.</li>
+          </ul>
+          <h3>사기와 훈련</h3>
+          <ul>
+            <li>도시의 병력에는 사기가 있습니다. 사기가 높으면 전투에서 주는 피해가 늘고 받는 피해가 줍니다. 60이 기준입니다.</li>
+            <li>갓 모은 병사(징병, 모병)는 사기 ${Camp.MORALE.recruit}으로 들어와 병력 수에 따라 섞입니다.</li>
+            <li>내정 창의 훈련으로 지휘가 높은 장수가 사기를 올립니다. 방침을 훈련으로 두면 남은 장수들이 달마다 조련합니다.</li>
+            <li>싸움에서 이긴 군은 사기 +${Camp.MORALE.win}, 진 군은 ${Camp.MORALE.lose}입니다. 점령한 도시에 남아 있던 병사 절반은 사기 ${Camp.MORALE.captive}으로 편입됩니다.</li>
+          </ul>
+          <h3>인사</h3>
+          <ul>
+            <li>도시에 재야 장수가 있으면 등용할 수 있습니다. 매력이 높은 장수가 설득할수록 잘 됩니다.</li>
+            <li>출진하거나 이동하거나 등용에 나선 장수는 그달 다른 일을 하지 못합니다.</li>
+          </ul>`,
+      war: () => `
+          <h3>출진</h3>
+          <ul>
+            <li>길이 이어진 적 도시로 장수 ${Camp.MAX_SQUAD}명까지 보냅니다. 병과는 출진할 때 고릅니다.</li>
+            <li>적 도시와 이웃한 아군 도시가 여럿이면 그 장수들을 한데 모아 함께 칠 수 있습니다(합동 출진). 장수는 저마다 제 도시의 병력을 이끕니다.</li>
+            <li>한 부대의 병력 상한은 그 장수의 지휘 × ${Camp.SQUAD_PER_LEAD}입니다(지휘 100이면 ${fmt(Camp.squadCap(100))}).</li>
+            <li>적도 부대 상한만큼만 싸움터에 나오고, 나머지는 성에 남습니다. 야전에서 이겨도 살아남은 아군이 성에 남은 적보다 적으면 함락하지 못합니다. 그래도 적의 사기는 떨어지고 싸움터에서 잃은 병력은 돌아오지 않습니다.</li>
+            <li>이기면 도시와 금을 얻고, 적 장수들은 가까운 제 도시로 물러납니다. 세력이 멸망하면 그 장수들은 재야가 됩니다.</li>
+            <li>출진할 때 보낼 병력을 정해 수비대를 남길 수 있습니다.</li>
+          </ul>
+          <h3>침공과 수비</h3>
+          <ul>
+            <li>석 달이 지나면 적이 쳐들어오기 시작합니다. 이웃한 적보다 병력이 적거나 장수가 없는 도시를 노립니다.</li>
+            <li>침공을 받으면 맞서 싸우거나 이웃 도시로 물러납니다. 수비전은 15일을 버티면 이깁니다.</li>
+            <li>이웃한 아군 도시의 장수를 원군으로 부를 수 있습니다. 원군은 제 도시의 병력을 이끌고 와서 싸운 뒤 돌아갑니다.</li>
+            <li>야전에서 져도 성에 남겨 둔 병력이 적의 남은 병력보다 많으면 성은 넘어가지 않습니다.</li>
+          </ul>
+          <h3>공성전과 전장</h3>
+          <ul>
+            <li>공성전: 지키는 쪽이 야전에 낼 병력이 공격군의 ${Math.round(Camp.SIEGE.hide * 100)}%에 못 미치면 적은 성에 틀어박힙니다. 성문을 부숴야 들어갈 수 있지만, 총대장을 꺾으면 남은 병력과 상관없이 성이 떨어집니다. 내가 지킬 때는 야전과 농성 가운데 고릅니다.</li>
+            <li>같은 전장이라도 싸울 때마다 생김새가 조금 다릅니다(좌우가 뒤집히거나 숲의 자리가 바뀝니다). 공성전은 늘 같습니다.</li>
+          </ul>
+          <h3>적의 세기</h3>
+          <ul>
+            <li>${Camp.AID.from}달이 지나면 적도 이웃 도시에서 원군을 보내고, 두 도시가 함께 쳐들어오기도 합니다.</li>
+            <li>도시 병력 상한 ${fmt(Camp.CITY_MAX)}은 아군 도시에만 있습니다. 적 도시는 살림이 버티는 만큼 병력을 쌓고, 계승 회차마다 적 부대의 병력 상한이 ${fmt(Camp.ROUND.squad)}씩 늘어납니다.</li>
+            <li><b>8회차부터의 적</b>: ① 회차마다 능력 +${Camp.ROUND.stat2}, 부대 상한 +${fmt(Camp.ROUND.squad2)}(7회차까지는 +${Camp.ROUND.stat}, +${fmt(Camp.ROUND.squad)}) ② 장비 강화가 한두 단계 더 높고, 판 첫머리에 승급하지 않는 말미가 ${Camp.HARD.grace[0]}달에서 ${Camp.HARD.grace[1]}달(10회차부터 ${Camp.HARD.grace[2]}달)로 줄며, 9회차부터 회차마다 정예가 하나 더 붙습니다 ③ <b>진형</b>: 방원진(받는 피해 −12%)·학익진(협공 +15%)·봉시진(기병 +18%) 가운데 하나를 폅니다. 총대장 ${Camp.HARD.form.r}칸 안(금빛 점선)의 부대에만 듣고, 적 부대의 절반을 무너뜨리면 풀립니다 ④ <b>목책과 함정</b>: 내가 쳐들어간 야전에 놓입니다. 목책은 옆에서 쳐서 부수고, 함정에 들어서면 병력 ${Math.round(Camp.HARD.trap.loss * 100)}%와 군기 ${Camp.HARD.trap.zeal}을 잃고 그 차례를 쉽니다(함정 칸을 지나서 갈 수는 없습니다) ⑤ <b>늦은 원군</b>: 싸움터 곁에 적의 다른 도시가 있으면 ${Camp.HARD.late.day}일째에 1부대(10회차부터 2부대)가 적 본진 쪽 가장자리로 들어옵니다. 출진 창에 미리 나옵니다 ⑥ <b>최후의 저항</b>: 세력의 마지막 도시에서는 수비 부대가 ${6 + Camp.HARD.stand.extra}까지 나오고, 사기가 가득하며, 군주가 표식(배수진·권토중래·독전)을 두릅니다. 내 도시로 쳐들어온 적은 10회차부터 진형을 펴고 원군을 부릅니다(목책과 함정은 놓지 않습니다). 원정·사당·그림자 군단은 그대로입니다.</li>
+            <li><b>군세</b>: 도시가 ${Camp.HOST.from}곳을 넘는 적 세력은 넘는 도시마다 부대 병력 상한이 ${Math.round(Camp.HOST.per * 100)}%씩 늘어납니다(${Math.round(Camp.HOST.max * 100)}%까지). 적 도시를 눌러 보면 나옵니다. 큰 세력은 커지기 전에 꺾거나, 도시를 빼앗아 힘을 빼세요.</li>
+            <li>적 장수는 달이 갈수록 자랍니다. 처음 두 해는 ${Camp.GROW.every}달마다, 그 뒤 네 해는 ${Camp.GROW.mid[1]}달마다, 일곱째 해부터는 ${Camp.GROW.late[1]}달마다 능력이 1씩 오릅니다(+${Camp.GROW.max}까지). 판을 오래 끌수록 적이 빨리 강해집니다.</li>
+            <li>물려받아 시작한 판(2회차부터)에서는 적 장수도 장비를 갖춥니다. 장비의 등급은 두 회차마다 하나씩 올라 8회차부터 가장 좋은 것(신검·한혈마·신갑)이 되고, 강화는 내 강화 상한의 8분의 1만큼 따라옵니다${C && Camp.foeGrade(C) ? ` (지금 ${Camp.foeGrade(C)}등급 · 강화 +${Camp.foeEnh(C)})` : ''}. 그림자 군단과 원정의 적은 해당하지 않습니다.</li>
+            <li>아군의 도시가 늘수록 적은 더 자주, 더 과감하게 쳐들어옵니다. 적 장수도 달이 갈수록 능력치와 병종이 오릅니다.</li>
+          </ul>`,
+      off: () => `
+          <h3>능력치</h3>
+          <ul>
+            <li>지휘: 부대가 거느리는 병력 상한, 전투의 일반 공격과 방어.</li>
+            <li>무력: 일기토, 특수 공격과 필살기의 위력, 치명타 확률(상대보다 무력이 높을수록 잘 터집니다. 일반 공격·반격·기술 모두).</li>
+            <li>지력: 화계와 계략 저항, 군기가 차는 속도. 지력 ${Camp.SCOUT_INT} 이상인 장수가 있는 도시는 침공을 한 달 먼저 알아챕니다.</li>
+            <li>정치: 상업 개발. 그 도시에서 정치가 가장 높은 장수가 모병과 투자 비용을 깎습니다(최대 25%).</li>
+            <li>매력: 징병과 등용. 총대장의 매력이 높으면 아군이 군기를 채운 채 싸움을 시작하고, 이긴 뒤 적장이 투항하기도 합니다(최대 35%).</li>
+          </ul>
+          <h3>육성</h3>
+          <ul>
+            <li>전투에서 얻은 전공으로 장수를 단련해 능력치를 올립니다. 금으로는 특기를 익힙니다. 도시를 고르지 않았을 때의 '육성'이나 인사 창의 '전체 육성'에서 세력의 모든 장수를 한 화면에 놓고 단련하고 병종을 승급합니다.</li>
+            <li>능력치 하나를 상한까지 단련하면 돌파할 수 있습니다. 초월한 장수의 무력이 ${D.GOD.need} 이상이면 전투마다 한 번 신살기를 씁니다(필살기의 두 배가 넘는 방어 불능의 일격 + 파갑). 돌파 세 번을 마친 장수는 천명을 써서 초월하고, 초월한 뒤에는 천명과 금으로 초월 강화(+${Camp.ASC.up.max}까지)를 합니다. 초월하는 장수의 수에는 제한이 없습니다. 천명은 한 세력을 멸망시킬 때마다 하나 얻습니다.</li>
+            <li>초월할 때 다섯 갈래(패왕·무신·신산·명재상·인망) 가운데 하나를 <b>고릅니다</b>. 장수 창에서 천명 ${Camp.ASC.rekind}개로 바꿀 수 있습니다. 명재상은 머무는 도시의 유지비를 줄이고 수입을 늘리며, 인망은 총대장일 때 아군의 처음 군기를 올리고 원정에서 동료를 한 명 더 데려옵니다.</li>
+            <li><b>신살 강화</b>: 영웅의 사당에서 얻는 혼백으로 신살기를 ${D.GOD.up.max}단계까지 키웁니다(단계마다 위력 +${Math.round(D.GOD.up.mult * 100)}%, ${D.GOD.up.daysAt}단계에서 파갑 +1일). 강화 단계는 다음 회차로 이어집니다.</li>
+            <li>쓰지 않고 남긴 전공은 통일할 때 절반이 다음 회차로 넘어갑니다.</li>
+          </ul>
+          <h3>부장</h3>
+          <ul>
+            <li><b>부장</b>: 장수 창에서 장수마다 부장 한 명을 정합니다. 같은 도시에 있고 그 전투에 직접 나서지 않으면 부장의 지휘·무력·지력 가운데 가장 높은 것 하나의 ${Math.round(Camp.DEPUTY.share * 100)}%와 특기가 부대에 얹히고, 부장도 전공의 ${Math.round(Camp.DEPUTY.merit * 100)}%를 받습니다. 부장은 전장에 따로 나오지 않고 힘만 보태며, 장수가 이동하거나 도시를 점령해 옮겨 가면 같은 도시에 있던 부장도 자동으로 따라갑니다(떠나는 도시가 비어도 따라가니, 빈 도시는 옆 도시의 원군으로 지키세요). 사당과 원정에는 도시가 달라도 힘을 보탭니다. 부장의 장비는 부장의 능력치를 올리는 만큼만 보탬이 되고, 장비의 다른 효과(공격·방어·막기·이동, 명품의 덤)는 넘어오지 않습니다.</li>
+            <li>'장수' 창 위쪽의 <b>부장 편성</b>에서 내 장수 전체의 부장을 한 번에 보고 정하며(빈 자리 자동 채우기), <b>전체 장비</b>에서 도시를 가리지 않고 장수를 골라 장비를 사 주거나 강화합니다. <b>장수 이동</b>에서는 어느 도시의 장수든 골라 한 도시로 한꺼번에 보내고(내 도시끼리 길이 이어져 있어야 합니다), 주장과 떨어진 부장을 한 번에 주장 곁으로 보냅니다. '재야' 탭에서는 온 천하의 재야 장수가 어느 도시에 있는지 봅니다.</li>
+          </ul>
+          <h3>기술과 인연</h3>
+          <ul>
+            <li>기술(특수 공격·필살기)은 그 전투에 들고 나온 병과가 정합니다. 장수마다 기질이 하나 있어 어느 병과의 기술에든 얹힙니다(장비는 군기 꺾기, 관우는 위력 증가 등).</li>
+            <li>인연: 도원결의처럼 정해진 사람들이 함께 출진하면 효과가 붙습니다. 장수 창에서 내 장수끼리 의형제를 맺어 줄 수도 있습니다.</li>
+          </ul>`,
+      arm: () => `
+          <h3>병과</h3>
+          <ul>
+            <li>장수는 어느 병과로든 나설 수 있습니다. 병과마다 경험과 병종 단계가 따로 쌓입니다.</li>
+            <li>전투에 나서면 그 병과의 경험이 쌓이고, 경험이 차면 금을 내고 다음 병종으로 승급합니다. 보병 ${D.TIERS.inf.join(' → ')}, 기병 ${D.TIERS.cav.join(' → ')}, 궁병 ${D.TIERS.arc.join(' → ')}.</li>
+          </ul>
+          <ul>
+            <li>전투에 나서면 그때 쓴 병과에 경험이 쌓입니다(참전 ${Camp.RANK.join}, 준 피해 ${Camp.RANK.per}명당 1, 승리 ${Camp.RANK.win}). 치료·격려·혼란 같은 계략의 공도 준 피해처럼 칩니다.</li>
+            <li>승급하면 한 단계마다 주는 피해 +${Math.round(Game.TIER.atk * 100)}%, 받는 피해 −${Math.round(Game.TIER.def * 100)}%이고, 마지막 단계에서 보병은 반격 강화, 기병은 이동 +1, 궁병은 사거리 +1을 얻습니다.</li>
+            <li>${ELITE_NOTE}</li>
+            <li>${INF_NOTE}</li>
+            <li>병종 갈래: ${PATH_NOTE}</li>
+            <li>병종을 승급하면 부대의 겉모습도 바뀝니다: 1단계 금빛 투구 띠, 2단계 금빛 견갑(기병은 말 갑옷), 3단계 등 뒤의 깃발과 금빛 투구, 정예 등급은 금빛 테두리. 적도 같아서 겉모습으로 등급을 가늠할 수 있습니다.</li>
+          </ul>
+          <h3>장비</h3>
+          <ul>
+            <li>장비 강화: 육성 창의 '강화' 탭이나 장비 창에서 합니다. ${ENH_ALL} 세 번째 단계마다 특수 효과(모든 공격 +${pc(EN.atk)}%, 이동 +${EN.move}, 막기 ${pc(EN.dodge)}%, 재기)가 붙습니다.</li>
+            <li>명품: 하나뿐인 장비 ${Object.keys(D.RELICS).length}가지를 이름난 장수들이 지니고 있습니다. 전투에서 그 부대를 무너뜨리고 이기면 얻고, 장비 창에서 누구에게든 끼울 수 있으며, 다음 회차로 이어집니다. '소식' 창의 명품 단추에서 누가 무엇을 지녔는지 봅니다.</li>
+          </ul>`,
+      art: () => `
+          <h3>책사와 계략</h3>
+          <ul>
+            <li>지력 ${Game.SAGE.need} 이상이면 책사입니다. 싸움터에서 가장 지력이 높은 책사가 군사가 되어 아군 전체의 공격을 올리고, 군기를 써서 혼란·격려·치료 계략을 씁니다.</li>
+            <li>특수 계략(육성 창의 '계략' 탭): ${ART_NOTE}</li>
+          </ul>
+          <h3>특수 계략</h3>
+          <ul>
+            ${Object.keys(D.ARTS).map(k => `<li><b>${D.ARTS[k].name}</b>: ${D.ARTS[k].desc} <span class="dim">(전공 ${fmt(D.ARTS[k].merit)} · 금 ${fmt(D.ARTS[k].gold)})</span></li>`).join('')}
+          </ul>`,
+      far: () => `
+          <h3>원정과 사당</h3>
+          <ul>
+            <li><b>영웅의 사당</b>: 도움 창의 '영웅의 사당'에서 천명 하나를 바치고 옛 영웅(한신·장량·범증·유방·항우)과 열흘을 겨룹니다. 이기고 지는 것보다 준 피해가 보상을 정합니다 — 준 피해만큼 전공·병종 경험·금을 얻고, 무너뜨리면 1.5배입니다. 도시의 병력은 쓰지 않습니다.</li>
+            <li><b>원정</b>: 천하를 한 번 통일한 뒤, 도움 창의 '원정'에서 지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 계는 지상계(삼국지) → 잊혀진 고대(초한지) → 신선계(서유기) → 천상계(봉신연의) 순으로 열리고, 위로 갈수록 적이 강합니다. 관문마다 적 부대를 모두 무너뜨려야 하고, 병력은 이길 때마다 잃은 것의 35%만 돌아옵니다. 얻은 명품과 동료(계마다 둘까지)는 지금 판과 다음 회차로 이어집니다. 원정에서 세운 전공은 사당처럼 전투가 끝날 때마다 지금 판의 장수들이 바로 받습니다 — 통일을 마친 판에서 떠났으면 맡겨 두었다가 다음 회차에 받습니다. 지금 하는 판은 원정과 따로 남습니다.</li>
+            <li><b>그림자 군단</b>: 성장을 물려받은 판(2회차부터)에서 천하의 절반을 쥐면, 지난 회차에 그대가 키운 장수들이 '옛 ○○'이라는 이름으로 일어서 남은 세력 가운데 가장 큰 곳을 삼킵니다. 지난 회차의 성장·장비·병종·계략을 그대로 쓰고, 어떤 약조도 통하지 않습니다. 마지막 도시를 빼앗으면 사라지며 천명을 하나 더 얻습니다. 싸우다 투항해 내 편이 된 옛 장수는 그 판이 끝날 때까지 남지만, 다음 회차로는 넘어가지 않습니다.</li>
+          </ul>`,
+    };
+    const show = () => {
+      helpSheet.last = m.tab; // 다른 창에 다녀와도 보던 탭으로 돌아온다
+      K.openSheet(`<h2>도움</h2>
+        <div class="seg wrap" role="tablist" aria-label="도움 갈래">${TABS.map(([v, label]) => `<button type="button" role="tab" data-do="tab" data-v="${v}" aria-pressed="${m.tab === v}">${label}</button>`).join('')}</div>
+        <div class="help" style="margin-top:10px">${body[m.tab]()}</div>
+        <div class="row"><button type="button" class="btn" data-do="shrine">영웅의 사당</button><button type="button" class="btn" data-do="realm">원정 (다른 계로)</button></div>
+        <p class="dim" style="text-align:center;margin-top:10px">버전 ${BUILD}</p>
+        <div class="row"><button type="button" class="btn" data-do="rec">기록·백업</button><button type="button" class="btn" data-do="reset">새 게임</button><button type="button" class="btn seal" data-do="close">닫기</button></div>`,
+        {
+          close,
+          tab: b => { if (m.tab === b.dataset.v) return; m.tab = b.dataset.v; K.Snd.play('select'); show(); },
+          rec: () => recordSheet(() => helpSheet()),
+          reset: () => startSheet(false),
+          realm: () => realmSheet(() => helpSheet()),
+          shrine: () => shrineSheet(() => helpSheet()),
+        });
+    };
+    show();
   }
   /* ---------- 새 게임: 세력 고르기, 세력 만들기, 계승 ---------- */
   const LEGACY_KEY = keyOf('samguk-legacy', SLOT), MINE_KEY = 'samguk-factions';
