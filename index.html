@@ -7741,6 +7741,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         <li>다른 세력끼리도 싸워 도시를 빼앗습니다. 지도 밖 일은 '소식'에서 봅니다.</li>
       </ul>
       <div class="row"><button type="button" class="btn" data-do="shrine">영웅의 사당</button><button type="button" class="btn" data-do="realm">원정 (다른 계로)</button></div>
+      <p class="dim" style="text-align:center;margin-top:10px">버전 12-20 17:25</p>
       <div class="row"><button type="button" class="btn" data-do="rec">기록·백업</button><button type="button" class="btn" data-do="reset">새 게임</button><button type="button" class="btn seal" data-do="close">닫기</button></div>
       <p class="dim" style="text-align:right;margin:6px 0 0">판 ${BUILD}</p>`,
       {
@@ -8419,7 +8420,11 @@ if (typeof module !== 'undefined') module.exports = Art32;
 </script>
 <script>
 /* 설치형 웹앱: 오프라인에서도 열리게 서비스 워커를 등록하고, 저장 기록이 지워지지 않게 보관을 요청한다 */
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) window.addEventListener('load', () => {
+  const had = !!navigator.serviceWorker.controller; let once = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !once) { once = true; location.reload(); } }); // 새 판이 올라와 있으면 한 번 다시 열어 바로 바꾼다
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 </script>
 </body>
