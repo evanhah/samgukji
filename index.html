@@ -2369,7 +2369,15 @@ const Camp = (() => {
     D.PLAYER = C.me || 'liu';
     for (const id in D.OFF) if (!C.off[id]) { const o = D.OFF[id]; C.off[id] = blank(o); if (o.guest) C.off[id].arts = (o.arts || []).slice(); } // 뒤에 더해진 장수
     if (!C.relic) C.relic = initRelics(C); // 명품이 생기기 전에 시작한 판
+    soloDeputies(C);
     return C;
+  }
+  /* 한 장수는 한 사람의 부장만 맡는다: 같은 부장을 둔 주장이 둘 이상이면(옛 계승 기록이 겹쳐 생겼다) 손수 정한 짝을, 그다음에는 앞선 주장을 남긴다. 푼 수를 돌려준다 */
+  function soloDeputies(C) {
+    const seen = {}; let n = 0;
+    const ids = Object.keys(C.off).filter(id => C.off[id].faction === D.PLAYER && C.off[id].deputy);
+    for (const id of ids.filter(id => C.off[id].depSet).concat(ids.filter(id => !C.off[id].depSet))) { const d = C.off[id].deputy; if (seen[d]) { delete C.off[id].deputy; n++; } else seen[d] = id; }
+    return n;
   }
   const blank = o => ({ faction: o.faction, city: o.city, acted: false, merit: 0, up: {}, learned: [], gear: {}, type: o.type, xp: {}, tier: {} });
   /* 계승: 지난 통일에서 키운 성장은 그 장수가 아군일 때만 되살아난다(시작할 때, 또는 등용·투항으로 넘어올 때) */
@@ -2394,7 +2402,7 @@ const Camp = (() => {
     o.arts = (o.arts || []).slice(); for (const k of L.arts || []) if (!o.arts.includes(k)) o.arts.push(k);
     o.sworn = (o.sworn || []).slice(); for (const k of L.sworn || []) if (!o.sworn.includes(k) && C.off[k]) o.sworn.push(k);
     if (L.asc) { o.asc = true; o.ascLv = Math.max(o.ascLv || 0, L.ascLv || 0); if (L.kind && !o.kind) o.kind = L.kind; o.godLv = Math.max(o.godLv || 0, L.godLv || 0); }
-    if (L.deputy && !o.deputy) o.deputy = L.deputy;
+    if (L.deputy && !o.deputy && !Object.keys(C.off).some(k => k !== id && C.off[k].deputy === L.deputy && C.off[k].faction === D.PLAYER)) o.deputy = L.deputy; // 한 장수는 한 사람의 부장만 맡는다(옛 기록이 겹치면 먼저 맡긴 주장만)
     return true;
   }
   /* 이번 판의 성장을 다음 판에 물려줄 꼴로 추린다(이번에 내 편이 아니었던 장수의 옛 기록은 그대로 둔다) */
@@ -2522,7 +2530,7 @@ const Camp = (() => {
       const d = pre ? (mine.includes(pre.id) ? null : pre.id) : deputyNow(C, u.id, mine); if (!d) continue;
       const g = pre || deputyGain(C, d);
       u.lead += g.lead; u.war += g.war; u.int += g.int; u.traits = [...new Set((u.traits || []).concat(g.traits))];
-      u.deputy = D.OFF[d].name; u.depId = d;
+      u.deputy = D.OFF[d].name; u.depId = d; u.depUp = `${D.STATS[g.key]}+${g[g.key]}`;
     }
     const cmd = units.find(u => u.side === 'ally' && u.cmd); // 인망: 총대장이면 아군 모두가 군기를 안고 시작한다
     if (cmd && C.off[cmd.id] && ascOf(C, cmd.id) === 'cha') for (const u of units) if (u.side === 'ally') u.zeal0 = (u.zeal0 || 0) + ascFxOf(C, cmd.id).zeal;
@@ -2995,6 +3003,9 @@ const Camp = (() => {
     if (S.reserve.length) out.push(`${S.reserve[0].day}일째에 적 원군이 옵니다: ${S.reserve.map(r => `${r.unit.name}(${r.from}) ${r.unit.troops.toLocaleString('ko-KR')}`).join(' · ')}`);
     return out;
   }
+  /* 직전에 출진한 장수들: 출진·수비에 나선 편성을 가까운 것부터 셋까지 적어 둔다. 침공을 맞으면 그 가운데 지금 부를 수 있는 장수가 있는 가장 가까운 편성을 골라 둔다 */
+  function keepOut(C, ids) { const key = l => l.slice().sort().join(','); C.outs = [ids.slice()].concat((C.outs || []).filter(l => key(l) !== key(ids))).slice(0, 3); }
+  const lastOut = (C, able) => { for (const l of C.outs || []) { const ok = l.filter(id => able.includes(id)); if (ok.length) return ok.slice(0, MAX_SQUAD); } return null; };
   function marchPlan(C, to, ids, total, types) {
     const P = pools(C, ids, total), sent = P.sent;
     const cmd = ids.length ? commander(C, ids) : null, from = cmd ? C.off[cmd].city : null;
@@ -3014,6 +3025,7 @@ const Camp = (() => {
   function march(C, to, picks, total) {
     const ids = picks.map(p => p.id), plan = marchPlan(C, to, ids, total, picks.map(p => p.type));
     if (!plan.ok || !plan.field) return { ok: false };
+    keepOut(C, ids);
     C.undo = null; // 싸움에 나서면 산 장비를 무를 수 없다
     for (const p of picks) { C.off[p.id].type = p.type; C.off[p.id].acted = true; }
     const origin = {}, mo = {}, by = {};
@@ -3269,6 +3281,7 @@ const Camp = (() => {
     const inv = C.invasion, ids = picks.map(p => p.id), plan = defensePlan(C, ids, picks.map(p => p.type));
     if (siege) plan.field = D.FIELDS.castle;
     if (!plan.ok) return { ok: false };
+    keepOut(C, ids);
     for (const p of picks) { C.off[p.id].type = p.type; if (C.off[p.id].city !== inv.to) C.off[p.id].acted = true; } // 원군으로 나선 장수는 그달의 행동을 쓴다
     for (const k in ARMS) C.arms[k] -= plan.need[k];
     const origin = Object.assign({}, inv.origin), mo = Object.assign({}, inv.mo), by = {};
@@ -3900,9 +3913,12 @@ const Camp = (() => {
     for (const id of ids) { P.off[id] = blank(D.OFF[id]); P.off[id].faction = D.PLAYER; P.off[id].city = 'xcamp'; inherit(P, id); }
     for (const r in rec.relics || {}) if (D.RELICS[r] && ids.includes(rec.relics[r])) P.relic[r] = rec.relics[r];
     P.depGain = {}; // 부장: 원정대에 들지 않은 부장의 힘을 떠날 때 셈해 둔다
+    const depUsed = {}; // 한 장수는 한 사람의 부장만 맡는다
     for (const id of ids) { const d = (rec.offs[id] || {}).deputy;
-      if (!d || ids.includes(d) || !rec.offs[d] || !D.OFF[d]) continue;
-      const Q = Object.assign({}, P, { off: Object.assign({}, P.off) }); Q.off[d] = blank(D.OFF[d]); Q.off[d].faction = D.PLAYER; Q.off[d].city = 'xcamp'; inherit(Q, d);
+      if (!d || ids.includes(d) || !rec.offs[d] || !D.OFF[d] || depUsed[d]) continue;
+      depUsed[d] = id;
+      const Q = Object.assign({}, P, { off: Object.assign({}, P.off), relic: Object.assign({}, P.relic) }); Q.off[d] = blank(D.OFF[d]); Q.off[d].faction = D.PLAYER; Q.off[d].city = 'xcamp'; inherit(Q, d);
+      for (const r in rec.relics || {}) if (D.RELICS[r] && rec.relics[r] === d) Q.relic[r] = d; // 부장이 지닌 명품도 셈에 넣는다(본게임과 같은 값이 되게)
       P.depGain[id] = Object.assign({ id: d }, deputyGain(Q, d)); }
     for (const id of ids) { const t = P.off[id].tier || {}, best = Object.keys(t).filter(k => G.TYPES[k]).sort((a, b) => t[b] - t[a])[0]; if (best && t[best] > (t[P.off[id].type] || 0)) P.off[id].type = best; } // 가장 높이 올린 병과로
     return P;
@@ -4140,7 +4156,7 @@ const Camp = (() => {
     CUSTOM, statSum, customCities, checkCustom, adopt, inherit, makeLegacy,
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
     SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
-    ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, pools,
+    ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, pools,
     newGame, stat, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
     fieldable, pactOn, envoy, pactChance, pactState, offerPact, breakPact, dateOf, power, UPKEEP, incomeOf, upkeepOf,
@@ -5860,7 +5876,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       + (u.late ? '<span class="tag">원군</span>' : '')
       + (u.god ? (u.goded ? '<span class="tag">신살 씀</span>' : u.zeal >= u.god.cost ? `<span class="tag god">신살 가능</span>` : `<span class="tag">신살 군기 ${u.zeal}/${u.god.cost}</span>`) : '')
       + (G.hasArt(u, 'bolt') ? (u.bolted ? '<span class="tag">낙뢰 씀</span>' : u.zeal >= G.boltCost(u) ? '<span class="tag god">낙뢰 가능</span>' : `<span class="tag warn">낙뢰 군기 ${u.zeal}/${G.boltCost(u)}</span>`) : '')
-      + (u.deputy ? `<span class="tag ally">부장 ${u.deputy}</span>` : '')
+      + (u.deputy ? `<span class="tag ally">부장 ${u.deputy}${u.depUp ? ' ' + u.depUp : ''}</span>` : '')
       + (u.brace ? '<span class="tag ally">방어 태세</span>' : '')
       + (u.guard ? `<span class="tag ally">대기 방어 −${Math.round((1 - G.GUARD) * 100)}%</span>` : '')
       + (u.veil > 0 ? `<span class="tag ally">연막 ${u.veil}일${u.cmd ? '' : ' · 숨음'}</span>` : '')
@@ -7063,7 +7079,8 @@ if (typeof module !== 'undefined') module.exports = Art32;
     const cands = Camp.defenseCands(C), byLead = (a, b) => st(b, 'lead') - st(a, 'lead');
     const home = cands.home.slice().sort(byLead), aid = cands.aid.slice().sort(byLead);
     const aidCities = [...new Set(aid.map(id => C.off[id].city))];
-    const m = { pick: home.slice(0, Camp.MAX_SQUAD), type: {} };
+    const last = Camp.lastOut(C, home.concat(aid)); // 직전에 출진한 장수들이 이 도시나 이웃 도시에 있으면 그들을 골라 둔다
+    const m = { pick: last || home.slice(0, Camp.MAX_SQUAD), type: {} };
     for (const id of home.concat(aid)) m.type[id] = C.off[id].type;
     const done = lines => { msg = lines.join(' · '); K.Snd.play('lose'); close(); sel = null; saveC(); refresh(); if (C.lost) lostSheet(); };
     const show = keep => {
@@ -7083,7 +7100,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       const warn = armsLine(plan) + (m.pick.length && plan.each < Camp.MIN_SQUAD_TROOPS ? `<p class="note">병력이 ${fmt(Camp.MIN_SQUAD_TROOPS)}에 못 미치는 부대가 있어 싸울 수 없습니다.</p>` : '');
       const flee = plan.canFlee ? '<button type="button" class="btn" data-do="flee">물러난다</button>' : '<button type="button" class="btn" data-do="yield">성을 내준다</button>';
       K.openSheet(`${head}
-        <h3>맞설 장수 (최대 ${Camp.MAX_SQUAD}명)</h3><div class="lst">${rows}</div>
+        <h3>맞설 장수 (최대 ${Camp.MAX_SQUAD}명)</h3>${last ? '<p class="dim">직전에 출진한 장수들을 골라 두었습니다.</p>' : ''}<div class="lst">${rows}</div>
         <p>${sum}</p>${warn}${bondLine(m.pick)}
         ${inv.aid && inv.aid.length ? `<p class="note" style="color:#f5cf58">동맹의 원군: ${inv.aid.map(a => `${D.FACTIONS[a.f].name}이 ${cname(a.city)}에서 ${fmt(a.troops)}`).join(' · ')}. 이미 성의 병력에 더해졌습니다.</p>` : ''}
         <h3>싸울 곳</h3><div class="seg" role="group" aria-label="싸울 곳"><button type="button" data-do="siege" data-v="0" aria-pressed="${!m.siege}">야전 (${Camp.fieldBetween(inv.from, inv.to).name})</button><button type="button" data-do="siege" data-v="1" aria-pressed="${!!m.siege}">농성 (성문 ${fmt(Camp.gateHp(C, inv.to))})</button></div>
