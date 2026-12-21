@@ -3928,7 +3928,7 @@ const Camp = (() => {
   const trainCostAt = n => 80 + 20 * n;
   const trainCost = (C, id, k) => trainCostAt(C.off[id].up[k] || 0);
   /* 모두 단련: 장수마다 가진 전공으로 알아서 올린다.
-     주특기(타고난 무력·지력 가운데 높은 쪽)와 지휘를 낮은 쪽부터 번갈아 올리고, 둘 다 상한에 닿으면 나머지 하나(무력·지력)를 올린다. 정치·매력은 건드리지 않는다.
+     주특기(타고난 무력·지력 가운데 높은 쪽)와 지휘를 낮은 쪽부터 번갈아 올리고, 둘 다 상한에 닿으면 나머지 하나(무력·지력)를, 셋이 모두 상한에 닿으면 정치와 매력을 낮은 쪽부터 번갈아 올린다.
      상한에 닿은 능력치가 있고 돌파할 전공이 모여 있는 장수는, 돌파에 쓸 전공을 남긴다. */
   function trainPlan(C, id) {
     const o = C.off[id], base = D.OFF[id] || {}, cap = capUp(C, id), up = Object.assign({}, o.up), step = o.brk || 0;
@@ -3939,7 +3939,8 @@ const Camp = (() => {
     const full = k => (up[k] || 0) >= cap;
     const can = k => !full(k) && merit - trainCostAt(up[k] || 0) >= (hold && atCap() && merit >= hold ? hold : 0);
     for (;;) {
-      const k = [main, 'lead'].filter(can).sort((x, y) => (up[x] || 0) - (up[y] || 0))[0] || (full(main) && full('lead') && can(sub) ? sub : null);
+      const low = ks => ks.filter(can).sort((x, y) => (up[x] || 0) - (up[y] || 0))[0] || null;
+      const k = low([main, 'lead']) || (full(main) && full('lead') ? (can(sub) ? sub : full(sub) ? low(['pol', 'cha']) : null) : null);
       if (!k) break;
       const c = trainCostAt(up[k] || 0); merit -= c; cost += c; up[k] = (up[k] || 0) + 1; ups[k] = (ups[k] || 0) + 1; n++;
     }
@@ -7888,7 +7889,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         : t === 'art' ? '지금 익힐 수 있는 계략이 없습니다. 조건(지력, 계략을 쓴 횟수)을 채우고 전공과 금이 있어야 합니다.'
         : t === 'enh' ? '지금 강화할 수 있는 장비가 없습니다. 장비를 끼운 장수가 있고 금이 있어야 합니다.'
         : '지금 돌파하거나 초월할 수 있는 장수가 없습니다. 능력치 하나를 상한까지 단련하면 돌파할 수 있습니다.';
-      const note = t === 'train' ? `<b>모두 단련</b>은 내 장수 모두를 가진 전공으로 한꺼번에 단련합니다. 장수마다 주특기(타고난 무력·지력 가운데 높은 쪽)와 지휘를 낮은 쪽부터 번갈아 올리고, 둘 다 상한에 닿으면 나머지 하나(무력·지력)를 올립니다. 정치·매력은 올리지 않습니다. 능력치 하나가 상한에 닿았고 돌파할 전공이 모인 장수는 그 전공을 남겨 둡니다. `
+      const note = t === 'train' ? `<b>모두 단련</b>은 내 장수 모두를 가진 전공으로 한꺼번에 단련합니다. 장수마다 주특기(타고난 무력·지력 가운데 높은 쪽)와 지휘를 낮은 쪽부터 번갈아 올리고, 둘 다 상한에 닿으면 나머지 하나(무력·지력)를 올립니다. 셋이 모두 상한에 닿고도 전공이 남으면 정치와 매력까지 올립니다. 능력치 하나가 상한에 닿았고 돌파할 전공이 모인 장수는 그 전공을 남겨 둡니다. `
         : t === 'rank' ? `승급하면 한 단계마다 주는 피해 +${Math.round(Game.TIER.atk * 100)}%, 받는 피해 −${Math.round(Game.TIER.def * 100)}%, 그 병과 기술의 위력 +${Math.round(D.SKILL_TIER * 100)}%입니다. ${ELITE_NOTE} ${PATH_NOTE} `
         : t === 'art' ? `${ART_NOTE} `
         : t === 'enh' ? `${ENH_ALL} 한 단계마다 / 세 번째 단계에서 — 무기: 무력 +${EN.war}·치명 +${pc(EN.crit)}%p / 모든 공격 +${pc(EN.atk)}%. 말: 지휘 +${EN.lead} / 이동 +${EN.move}. 갑옷: 받는 피해 −${pc(EN.armor)}%p / 막기 ${pc(EN.dodge)}%. 병서: 책의 능력치 +${EN.book} / 재기(병력이 절반 이하가 되는 순간 강화 단계 × ${pc(EN.revive)}%의 확률로 잃은 병력의 절반 회복, 전투당 한 번만 굴림). 다음 회차의 세 번째 단계에서는 공격 +${pc(EN.atkStep)}%p, 막기 +${pc(EN.dodgeStep)}%p, 재기에 사기 +${EN.morale[1]}이 더 붙습니다. `
@@ -7976,7 +7977,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 23:55'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.22 00:05'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -8074,7 +8075,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
           </ul>
           <h3>육성</h3>
           <ul>
-            <li>육성 창 단련 탭의 <b>모두 단련</b>은 내 장수 모두를 가진 전공으로 한꺼번에 단련합니다(주특기와 지휘부터, 정치·매력은 빼고, 돌파할 전공은 남기고).</li>
+            <li>육성 창 단련 탭의 <b>모두 단련</b>은 내 장수 모두를 가진 전공으로 한꺼번에 단련합니다(주특기와 지휘부터, 전공이 남으면 정치·매력까지, 돌파할 전공은 남기고).</li>
             <li>전투에서 얻은 전공으로 장수를 단련해 능력치를 올립니다. 금으로는 특기를 익힙니다. 도시를 고르지 않았을 때의 '육성'이나 인사 창의 '전체 육성'에서 세력의 모든 장수를 한 화면에 놓고 단련하고 병종을 승급합니다.</li>
             <li>능력치 하나를 상한까지 단련하면 돌파할 수 있습니다. 초월한 장수의 무력이 ${D.GOD.need} 이상이면 전투마다 한 번 신살기를 씁니다(필살기의 두 배가 넘는 방어 불능의 일격 + 파갑). 돌파 세 번을 마친 장수는 천명을 써서 초월하고, 초월한 뒤에는 천명과 금으로 초월 강화(+${Camp.ASC.up.max}까지)를 합니다. 초월하는 장수의 수에는 제한이 없습니다. 천명은 한 세력을 멸망시킬 때마다 하나 얻습니다.</li>
             <li>초월할 때 다섯 갈래(패왕·무신·신산·명재상·인망) 가운데 하나를 <b>고릅니다</b>. 장수 창에서 천명 ${Camp.ASC.rekind}개로 바꿀 수 있습니다. 명재상은 머무는 도시의 유지비를 줄이고 수입을 늘리며, 인망은 총대장일 때 아군의 처음 군기를 올리고 원정에서 동료를 한 명 더 데려옵니다.</li>
