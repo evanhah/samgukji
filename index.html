@@ -4343,7 +4343,7 @@ const Camp = (() => {
       run: T ? { floor: T.floor, from: T.from, fighting: !!T.S, cleared: T.cleared, merit: T.merit, gold: T.gold, seals: T.seals,
         party: T.party.filter(id => C.off[id] && D.OFF[id]).map(id => ({ id, name: D.OFF[id].name, troops: T.troops[id], cap: capOf(C, id), merit: C.off[id].merit || 0 })) } : null,
       roster: Object.keys(C.off).filter(id => C.off[id].faction === D.PLAYER && D.OFF[id]).map(id => ({ id, name: D.OFF[id].name, lead: stat(C, id, 'lead'), war: stat(C, id, 'war'), int: stat(C, id, 'int'), cap: capOf(C, id),
-        type: C.off[id].type, tname: tierLabel(C, id, C.off[id].type), merit: C.off[id].merit || 0, brk: C.off[id].brk || 0, score: shScore(C, id) })).sort((x, y) => y.score - x.score) };
+        type: C.off[id].type, tname: tierLabel(C, id, C.off[id].type), rank: tierOf(C, id, C.off[id].type) * 100 + eliteOf(C, id, C.off[id].type), merit: C.off[id].merit || 0, brk: C.off[id].brk || 0, score: shScore(C, id) })).sort((x, y) => y.score - x.score) }; // rank: 지금 병과의 병종 단계(정예 등급까지)
   }
   function towerStart(C, lineup, cmd, from) {
     lineup = [...new Set(lineup || [])].filter(id => C.off[id] && C.off[id].faction === D.PLAYER && D.OFF[id]).slice(0, TW.party);
@@ -7943,7 +7943,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 21:25'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.21 22:10'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -8424,6 +8424,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
     show(false);
   }
   /* ───── 무한의 탑 ───── 규칙은 camp.js. 오를 장수를 고르는 창 → 전투 → 층 사이 창(다음 층으로 / 그만 오른다) */
+  let towerSort = (() => { try { return localStorage.getItem('samguk-tower-sort') === 'tier' ? 'tier' : 'score'; } catch (e) { return 'score'; } })(); // 탑의 장수 목록 정렬: 세기순 / 병과 단계순
   function towerSheet(back, text) {
     if (C.tower && C.tower.S) return towerEnter(back);
     const v = Camp.towerView(C);
@@ -8435,7 +8436,8 @@ if (typeof module !== 'undefined') module.exports = Art32;
     const show = keep => {
       if (!pick.includes(cmd)) cmd = pick.slice().sort((a, b) => R[b].score - R[a].score)[0] || null;
       const f = Camp.towerFloor(C, from, pick), DP = DPof(pick);
-      const rows = v.roster.map(r => `<div class="xrow"><button type="button" class="lrow" data-do="tog" data-id="${r.id}" aria-pressed="${pick.includes(r.id)}"><span class="a"><b>${r.name}${r.brk ? `<span class="gr">돌파+${r.brk}</span>` : ''}${r.id === cmd ? '<span class="gr asc">총대장</span>' : ''}</b><i>${r.tname} · 지휘 ${r.lead} · 무력 ${r.war} · 지력 ${r.int} · 병력 ${fmt(r.cap)}<br>가진 전공 ${fmt(r.merit)}${depNote(DP, r.id)}</i></span></button>
+      const list = towerSort === 'tier' ? v.roster.slice().sort((x, y) => y.rank - x.rank || y.score - x.score) : v.roster;
+      const rows = list.map(r => `<div class="xrow"><button type="button" class="lrow" data-do="tog" data-id="${r.id}" aria-pressed="${pick.includes(r.id)}"><span class="a"><b>${r.name}${r.brk ? `<span class="gr">돌파+${r.brk}</span>` : ''}${r.id === cmd ? '<span class="gr asc">총대장</span>' : ''}</b><i>${r.tname} · 지휘 ${r.lead} · 무력 ${r.war} · 지력 ${r.int} · 병력 ${fmt(r.cap)}<br>가진 전공 ${fmt(r.merit)}${depNote(DP, r.id)}</i></span></button>
         ${pick.includes(r.id) && r.id !== cmd ? `<div class="seg small"><button type="button" data-do="cmd" data-id="${r.id}" aria-pressed="false">총대장으로</button></div>` : ''}</div>`).join('');
       K.openSheet(`<h2>무한의 탑</h2>${text ? `<p>${text}</p>` : ''}
         <p class="dim">층마다 전투 한 번, ${v.span}층마다 관문입니다. 장수 ${v.party}명이 병력 상한을 채워 들어가 질 때까지 오릅니다(도시의 병력은 쓰지 않습니다). <b>층 보상인 전공은 나선 장수 모두가 똑같이 받습니다.</b> 이번 판에서 처음 넘는 층은 전액, 다시 넘는 층은 ${Math.round(v.again * 100)}%입니다.</p>
@@ -8448,11 +8450,13 @@ if (typeof module !== 'undefined') module.exports = Art32;
           <p>보상: 한 사람마다 전공 <b>${fmt(f.each)}</b>${f.first ? '' : ' (다시 넘는 층)'} · 전장 ${f.field}</p>
           <p class="dim">${f.foes.map(x => `${x.name} ${fmt(x.troops)}`).join(' · ')}</p></div>
         <h3>오를 장수 (${pick.length}/${v.party})</h3>
+        <div class="seg" role="group" aria-label="정렬">${[['score', '세기순'], ['tier', '병과 단계순']].map(([k, t]) => `<button type="button" data-do="sort" data-v="${k}" aria-pressed="${towerSort === k}">${t}</button>`).join('')}</div>
         <div class="lst">${rows}</div>
         <p class="note">내 총대장이 무너지거나 ${v.days}일 안에 적 총대장을 꺾지 못하면 등반이 끝납니다. 층을 넘으면 잃은 병력의 ${Math.round(v.heal * 100)}%가 돌아오고, 층 사이에서는 언제든 그만 오를 수 있습니다(전투 중에는 퇴각). 넘은 층의 보상은 그 자리에서 받습니다. 관문을 넘으면 금을, ${v.sealEvery}층마다 천명 1개를 얻습니다(처음 넘을 때). 적의 세기는 지금 회차와 달수를 따르고, 층마다 병력 +${Math.round(v.troopsUp * 100)}%, 능력치 +${v.statUp}씩 오릅니다. 넘은 구간의 첫 층(11층, 21층…)에서 다시 시작할 수 있습니다.</p>
         <div class="row"><button type="button" class="btn" data-do="back">${back ? '뒤로' : '닫기'}</button><button type="button" class="btn seal" data-do="go"${pick.length && v.open ? '' : ' disabled'}>${from}층부터 오른다</button></div>`,
         { back: () => (back ? back() : K.closeSheet()),
           from: b => { from = +b.dataset.v; K.Snd.play('select'); show(true); },
+          sort: b => { towerSort = b.dataset.v === 'tier' ? 'tier' : 'score'; try { localStorage.setItem('samguk-tower-sort', towerSort); } catch (e) { /* 기억하지 못해도 그만 */ } K.Snd.play('select'); show(true); },
           tog: b => { const id = b.dataset.id, i = pick.indexOf(id); if (i >= 0) pick.splice(i, 1); else if (pick.length < v.party) pick.push(id); else return K.Snd.play('deny'); K.Snd.play('select'); show(true); },
           cmd: b => { cmd = b.dataset.id; K.Snd.play('select'); show(true); },
           go: () => { if (!pick.length) return; lineSet('tower', { pick: pick.slice(), cmd });
