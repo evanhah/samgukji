@@ -253,6 +253,10 @@ input[type=range]{width:100%;height:40px;margin:0;accent-color:var(--brass);back
 .gr.asc{border-color:#f5cf58;color:#f5cf58}
 .gr.art{border-color:#7fb6d9;color:#a9d6f2;white-space:normal;line-height:1.4}
 .depn{color:#f5cf58}
+.pips{display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle;position:relative;top:-1px}
+.pip{width:9px;height:9px;transform:rotate(45deg);border:2px solid #8a7340;box-sizing:border-box}
+.pip.on{background:#f5cf58;border-color:#f5cf58}
+.pips.full .pip{background:#ff7a3c;border-color:#ffc46b;box-shadow:0 0 5px #ff7a3c}
 .lrow[aria-pressed="true"] .gr.art{border-color:currentColor;color:inherit}
 h2 .gr{font-size:11px}
 .lrow[aria-pressed="true"] .gr,.th .gr{border-color:currentColor;color:inherit}
@@ -7286,7 +7290,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       const o = C.off[id], city = C.cities[o.city], cur = Camp.gearOf(C, id)[slot];
       const items = Object.keys(D.ITEMS).filter(k => D.ITEMS[k].slot === slot && !D.ITEMS[k].relic);
       const rel = Camp.myRelics(C).filter(r => D.ITEMS[r].slot === slot).map(r => { const at = C.relic[r], here = at === id;
-        return row(here ? 'stow' : 'relic', r, `★ ${Camp.itemOf(C, r).name}`, `${Camp.itemOf(C, r).desc} · ${here ? '끼고 있습니다' : at === 'store' ? '창고에 있습니다' : `${oname(at)}${K.iga(oname(at)).slice(-1)} 지니고 있습니다`}`, here ? '내려놓기' : '끼우기'); }).join('');
+        return row(here ? 'stow' : 'relic', r, `★ ${D.ITEMS[r].name}${pips(r)}`, `${Camp.itemOf(C, r).desc} · ${here ? '끼고 있습니다' : at === 'store' ? '창고에 있습니다' : `${oname(at)}${K.iga(oname(at)).slice(-1)} 지니고 있습니다`}`, here ? '내려놓기' : '끼우기'); }).join('');
       const rows = items.map(k => {
         const it = D.ITEMS[k], b = Camp.buyState(C, id, k);
         const why = b.has ? `${it.desc} · 끼고 있습니다` : b.owned ? `${it.desc} · 가지고 있습니다` : city.com < b.needCom ? `상업 ${b.needCom} 이상인 도시에서 팝니다` : it.desc;
@@ -7607,16 +7611,18 @@ if (typeof module !== 'undefined') module.exports = Art32;
     const t = Object.keys(seen).map(n => `${n}(${names(seen[n])})`).join(' · ');
     return t ? `<p class="note" style="color:#f5cf58">인연: ${t}</p>` : ''; };
   /* 명품 목록: 누가 무엇을 지녔는지 */
+  /* 명품의 승급 단계: 마름모 셋(채워진 만큼 올렸다. 셋 다 차면 붉게 빛난다) */
+  const pips = r => { const u = Camp.relicUpState(C, r); return `<span class="pips${u.full ? ' full' : ''}" role="img" aria-label="승급 ${u.lv}/${u.max}단">${Array.from({ length: u.max }, (_, i) => `<span class="pip${i < u.lv ? ' on' : ''}"></span>`).join('')}</span>`; };
   function relicSheet(back, keep, text) {
     const rows = Object.keys(D.RELICS).map(r => { const up = Camp.relicUpState(C, r), it = up.now, at = C.relic[r], mine = Camp.relicMine(C, r), o = at !== 'store' ? C.off[at] : null;
       const upLine = !mine ? '' : `<br><span style="color:#f5cf58">${up.full ? `끝까지 승급했습니다` : `정수 ${up.have} / ${up.need} · 다음 ${up.next.lv}단: ${up.next.desc.split(' · ').map(t => (t.length < 16 ? `<span style="white-space:nowrap">${t}</span>` : t)).join(' · ')}`}</span>`;
       const upBtn = mine && up.ok ? `<button type="button" class="btn sm seal" style="min-width:52px;padding:0 6px" data-do="up" data-id="${r}">승급</button>` : '';
       const where = at === 'store' ? '내 창고' : o && D.OFF[at] ? `${D.OFF[at].name} · ${o.faction ? D.FACTIONS[o.faction].name : '재야'} · ${cname(o.city)}` : '아직 얻지 못했습니다(원정에서 얻습니다)';
-      return `<div class="srow"><div>${D.SLOTS[it.slot]}</div><div><b${mine ? ' style="color:#f5cf58"' : ''}>★ ${it.name}</b><i>${it.desc}<br><span class="lore">원래 주인 ${(D.OFF[it.owner] || D.XOFF[it.owner] || { name: '?' }).name} · ${it.lore}</span><br>지금: ${where}${upLine}</i></div><div class="stack">${upBtn}${Camp.canReturn(C, r) ? `<button type="button" class="btn sm" style="min-width:52px;padding:0 6px;line-height:1.25" data-do="give" data-id="${r}">돌려<br>주기</button>` : upBtn ? '' : mine ? (at === it.owner ? '주인' : '보유') : ''}</div></div>`; }).join('');
+      return `<div class="srow"><div>${D.SLOTS[it.slot]}</div><div><b${mine ? ' style="color:#f5cf58"' : ''}>★ ${D.ITEMS[r].name}${mine ? pips(r) : ''}</b><i>${it.desc}<br><span class="lore">원래 주인 ${(D.OFF[it.owner] || D.XOFF[it.owner] || { name: '?' }).name} · ${it.lore}</span><br>지금: ${where}${upLine}</i></div><div class="stack">${upBtn}${Camp.canReturn(C, r) ? `<button type="button" class="btn sm" style="min-width:52px;padding:0 6px;line-height:1.25" data-do="give" data-id="${r}">돌려<br>주기</button>` : upBtn ? '' : mine ? (at === it.owner ? '주인' : '보유') : ''}</div></div>`; }).join('');
     const back1 = Camp.returnable(C);
     K.openSheet(`<h2>명품</h2><p class="dim">가진 것 ${Camp.myRelics(C).length} / ${Object.keys(D.RELICS).length}</p>${text ? `<p class="note" style="color:#f5cf58">${text}</p>` : ''}${back1.length > 1 ? `<div class="row"><button type="button" class="btn" data-do="giveAll">원래 주인에게 모두 돌려주기 (${back1.length})</button></div>` : ''}${rows}
       <p class="note">명품은 하나뿐인 장비입니다. 적장이 지닌 것은 전투에서 그 부대를 무너뜨리고 이기면 얻고, 지닌 장수가 내 세력이 되면 함께 옵니다. 얻은 명품은 장비 창에서 누구에게든 끼울 수 있고, 통일하면 다음 회차로 이어집니다. 원래 주인이 내 장수라면 여기서 바로 돌려줄 수 있습니다. 그 장수가 같은 자리에 끼고 있던 장비는 벗어 두고(가진 것으로 남습니다), 다른 명품이었다면 창고로 갑니다.</p>
-      <p class="note"><b>승급</b>: 원정에서 얻는 명품은, 이미 가진 채로 그 관문을 다시 넘으면 <b>정수</b>를 하나 얻습니다. 지상계 명품의 정수는 원정에서 명품이 없는 관문을 넘을 때 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 것 가운데 하나가 나옵니다. 정수 ${Camp.RUP.need.join('·')}개로 차례로 ${Camp.RUP.max}단까지 올리고, 단마다 수치가 처음 값의 ${Math.round(Camp.RUP.rate * 100)}%만큼 늡니다(전투 이동은 그대로). ${Camp.RUP.max}단에서는 그 명품만의 힘이 열립니다(지금은 원정에서 얻는 명품만). 단과 정수는 다음 회차로 이어집니다.</p>
+      <p class="note"><b>승급</b>: 이름 옆의 마름모 셋이 승급 단계입니다(채워진 만큼 올렸고, 셋 다 차면 붉게 빛납니다). 원정에서 얻는 명품은, 이미 가진 채로 그 관문을 다시 넘으면 <b>정수</b>를 하나 얻습니다. 지상계 명품의 정수는 원정에서 명품이 없는 관문을 넘을 때 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 것 가운데 하나가 나옵니다. 정수 ${Camp.RUP.need.join('·')}개로 차례로 ${Camp.RUP.max}단까지 올리고, 단마다 수치가 처음 값의 ${Math.round(Camp.RUP.rate * 100)}%만큼 늡니다(전투 이동은 그대로). ${Camp.RUP.max}단에서는 그 명품만의 힘이 열립니다(지금은 원정에서 얻는 명품만). 단과 정수는 다음 회차로 이어집니다.</p>
       <div class="row"><button type="button" class="btn" data-do="back">뒤로</button></div>`, { back: () => back(),
         up: b => { const r = b.dataset.id; if (!Camp.relicUpgrade(C, r)) return; rupKeep(); K.Snd.play('win'); saveC(); render(); const st = Camp.relicUpState(C, r); relicSheet(back, true, `${st.now.name}: ${st.now.desc}`); },
         give: b => { if (Camp.returnRelic(C, b.dataset.id)) { K.Snd.play('win'); saveC(); render(); relicSheet(back, true); } },
@@ -7731,7 +7737,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
           return `<div class="srow"><div>${Game.TRAITS[t]}</div><div class="dim">${L.has ? '익혔습니다' : need}</div><button type="button" class="btn sm" data-do="learn" data-t="${t}"${L.ok ? '' : ' disabled'}>${L.has ? '보유' : `금 ${fmt(L.cost)}`}</button></div>`; }).join('')}` : ''}
         ${s.faction === D.PLAYER ? `<h3>장비</h3>${Object.keys(D.SLOTS).map(sl => { const cur = Camp.gearOf(C, id)[sl], it = cur ? Camp.itemOf(C, cur) : null;
           const e = Camp.enhState(C, id, sl);
-          return `<div class="srow"><div>${D.SLOTS[sl]}</div><div>${it ? `<b>${it.relic ? '★ ' : ''}${it.name}${e.lv ? ` +${e.lv}` : ''}</b><i>${it.desc}${e.now ? `<br>강화: ${e.now}` : ''}</i>` : `<span class="dim">없음${e.lv ? ` (강화 +${e.lv}은 장비를 끼우면 살아납니다)` : ''}</span>`}</div><button type="button" class="btn sm" data-do="gear" data-slot="${sl}">${it ? '바꾸기·강화' : '사기'}</button></div>`; }).join('')}` : ''}
+          return `<div class="srow"><div>${D.SLOTS[sl]}</div><div>${it ? `<b>${it.relic ? `★ ${D.ITEMS[cur].name}` : it.name}${e.lv ? ` +${e.lv}` : ''}${it.relic ? pips(cur) : ''}</b><i>${it.desc}${e.now ? `<br>강화: ${e.now}` : ''}</i>` : `<span class="dim">없음${e.lv ? ` (강화 +${e.lv}은 장비를 끼우면 살아납니다)` : ''}</span>`}</div><button type="button" class="btn sm" data-do="gear" data-slot="${sl}">${it ? '바꾸기·강화' : '사기'}</button></div>`; }).join('')}` : ''}
         ${dv ? `<h3>부장</h3><div class="srow"><div>부장</div><div>${dv.now ? `<b>${dv.now.name}</b> <span class="dim">${dv.now.pin ? '지정' : '자동'}</span><i>${gainText(dv.now.gain)}${dv.now.gain.traits.length ? ' · ' + dv.now.gain.traits.map(t => Game.TRAITS[t]).join('·') : ''}</i>` : `<span class="dim">${dv.auto ? '붙을 장수 없음' : '없음 (자동 꺼짐)'}</span>`}${dv.boss ? `<i>이 장수는 ${D.OFF[dv.boss].name}의 지정 부장입니다</i>` : ''}</div><button type="button" class="btn sm" data-do="deputy">${dv.pin ? '바꾸기' : '지정'}</button></div>` : ''}
         <h3>인연</h3>${bondRows(id)}
         ${s.faction === D.PLAYER ? `<div class="row"><button type="button" class="btn" data-do="swear"${Camp.swornOf(C, id).length >= D.SWORN.max ? ' disabled' : ''}>의형제 맺기 (금 ${fmt(D.SWORN.cost)})</button></div>` : ''}
@@ -7915,7 +7921,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 19:40'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.21 19:55'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
