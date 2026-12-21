@@ -2554,6 +2554,13 @@ const Camp = (() => {
   /* 지상계 명품의 정수가 나올 수 있는 것: 내가 가진 지상계 명품 가운데 아직 정수가 모자란 것(이번 원정에서 이미 얻은 몫 held는 뺀다) */
   const xDropPool = (C, held) => Object.keys(D.RELICS).filter(r => !D.RELICS[r].realm && relicMine(C, r) && essLeft(C, r) - (held || []).filter(h => h === r).length > 0);
   const xHardOf = n => Math.min(RUP.hardMax, n || 0);
+  /* 하던 원정의 세기를 다시 맞춘다(세는 법이 바뀌기 전에 떠난 원정): 아직 만나지 않은 관문부터 새 세기가 듣는다 */
+  function xRehard(X, n) {
+    X.hard = xHardOf(n); X.hv = 2;
+    const mine = new Set(X.party.concat(X.allies)), up = RUP.hardStat * X.hard;
+    for (const id in X.P.off) if (!mine.has(id) && X.P.off[id].faction !== D.PLAYER) X.P.off[id].up = up ? { lead: up, war: up, int: up } : {};
+    return X;
+  }
   const xHardView = n => { const h = xHardOf(n); return { n: h, troops: Math.round(RUP.hard * h * 100), stat: RUP.hardStat * h }; };
   function equipRelic(C, r, id) {
     const it = D.ITEMS[r], o = C.off[id];
@@ -4056,7 +4063,7 @@ const Camp = (() => {
     ids = ids.filter(id => rec.offs[id] && D.OFF[id]).slice(0, XP.party);
     if (!R || !R.stages || !ids.length) return null;
     const P = xCamp(rec, ids, realm, custom);
-    const X = { v: 1, realm, P, party: ids.slice(), allies: [], troops: {}, stage: 0, route: [], boon: {}, pick: null, recruit: null, got: { relics: [], guests: [] }, battle: null, over: null, wins: 0, hard: xHardOf(((rec.realms || {})[realm] || {}).clears) };
+    const X = { v: 1, realm, P, party: ids.slice(), allies: [], troops: {}, stage: 0, route: [], boon: {}, pick: null, recruit: null, got: { relics: [], guests: [] }, battle: null, over: null, wins: 0, hard: xHardOf(((rec.realms || {})[realm] || {}).hard), hv: 2 };
     for (const id of ids) X.troops[id] = capOf(P, id);
     return X;
   }
@@ -4393,7 +4400,7 @@ const Camp = (() => {
   return { TOWER: TW, towerView, towerFloor, towerStart, towerNext, towerMerits, towerSettle, towerQuit, VERSION, MAX_SQUAD, MIN_SQUAD_TROOPS, CAP_UP, RECRUIT_COST, CITY_MAX, POLICIES, HIRE_RATE, DRAFT_RATE, INVEST_COST, INVEST_GAIN, LEARN, GRACE_MONTHS, FORT, MORALE, ARMS, PACT, SCOUT_INT,
     CUSTOM, statSum, customCities, checkCustom, adopt, inherit, makeLegacy,
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyPlan, deputyLine, xDeputyLine, deputyPins, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
-    SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, RUP, relicLv, relicAt, itemOf, essOf, relicUpState, relicUpgrade, gainEssence, relicUpRec, xHardView, xDropPool, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
+    SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, RUP, relicLv, relicAt, itemOf, essOf, relicUpState, relicUpgrade, gainEssence, relicUpRec, xHardView, xDropPool, xRehard, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
     ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, freeState, freeOfficer, pools,
     newGame, stat, statParts, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
@@ -7921,7 +7928,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 19:55'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.21 20:10'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -8245,7 +8252,9 @@ if (typeof module !== 'undefined') module.exports = Art32;
     return true;
   }
   const guestsNow = () => [...new Set((C.guests || []).concat((legRec() || {}).guests || []))];
-  const loadX = () => { const x = store.get(X_KEY); X = x && x.v === 1 && Camp.xAdopt(x) ? x : null; return X; };
+  const loadX = () => { const x = store.get(X_KEY); X = x && x.v === 1 && Camp.xAdopt(x) ? x : null;
+    if (X && X.hv !== 2) { const leg = legRec(), n = (((leg && leg.realms) || {})[X.realm] || {}).hard || 0; Camp.xRehard(X, Math.min(X.hard || 0, n)); saveX(); } // 세는 법이 바뀌기 전에 떠난 원정
+    return X; };
   const saveX = () => { if (X) store.set(X_KEY, X); else drop(X_KEY); };
   const TY = t => TYPES[t].name;
   const bar = (n, cap) => `<span class="xbar"><span style="width:${Math.max(0, Math.min(100, Math.round(n / Math.max(1, cap) * 100)))}%"></span></span>`;
@@ -8259,15 +8268,15 @@ if (typeof module !== 'undefined') module.exports = Art32;
   function realmSheet(back) {
     const leg = legRec(), meta = (leg && leg.realms) || {};
     loadX();
-    const rows = Object.keys(D.REALMS).map((r, i) => { const R = D.REALMS[r], on = X && X.realm === r && !X.paid, open = R.here || Camp.xOpen(leg, meta, r), done = (meta[r] || {}).clears || 0;
-      const state = R.here ? '지금 이곳' : !R.stages ? '준비 중' : on ? `원정 중 · 관문 ${Math.min(X.stage + 1, R.stages.length)}/${R.stages.length}` : open ? (done ? `넘은 횟수 ${done} · 다시 가면 적 병력 +${Camp.xHardView(done).troops}% · 능력 +${Camp.xHardView(done).stat}` : '길이 열렸습니다') : !leg || !(leg.clears >= 1) ? '천하를 한 번 통일하면 열립니다' : `${K.eul(D.REALMS[R.need].name)} 넘으면 열립니다`;
+    const rows = Object.keys(D.REALMS).map((r, i) => { const R = D.REALMS[r], on = X && X.realm === r && !X.paid, open = R.here || Camp.xOpen(leg, meta, r), done = (meta[r] || {}).clears || 0, hard = (meta[r] || {}).hard || 0;
+      const state = R.here ? '지금 이곳' : !R.stages ? '준비 중' : on ? `원정 중 · 관문 ${Math.min(X.stage + 1, R.stages.length)}/${R.stages.length}` : open ? (done ? `넘은 횟수 ${done} · ${hard ? `지금 가면 적 병력 +${Camp.xHardView(hard).troops}% · 능력 +${Camp.xHardView(hard).stat}` : '적은 아직 처음 세기 그대로'}` : '길이 열렸습니다') : !leg || !(leg.clears >= 1) ? '천하를 한 번 통일하면 열립니다' : `${K.eul(D.REALMS[R.need].name)} 넘으면 열립니다`;
       return `<div class="srow"${R.stages && open ? ' style="border-color:#f5cf58"' : ''}><div>${i + 1}계</div><div><b>${R.name}</b> <span class="dim">${R.sub}</span><i>${R.desc}<br>${state}${(meta[r] || {}).best ? ` · 가장 멀리 간 관문 ${meta[r].best}` : ''}</i></div>
         <div>${R.stages && open ? `<button type="button" class="btn sm" data-do="go" data-id="${r}">${on ? '이어<br>하기' : '떠난다'}</button>` : ''}</div></div>`; }).join('');
     K.openSheet(`<h2>원정</h2>
       <p class="dim">지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 관문을 차례로 넘으며, 병력은 이길 때마다 일부만 돌아옵니다. 지금 하는 판은 그대로 남습니다.</p>
       <div class="lst">${rows}</div>
       <p class="note">원정에서 얻은 명품과 동료는 지금 판과 다음 회차로 이어집니다. 한 계에서 동료로 삼을 수 있는 인물은 둘까지입니다. 계가 높아질수록 적이 강해집니다.</p>
-      <p class="note">넘은 계에 다시 가면, 이미 가진 명품의 관문에서 그 명품의 <b>정수</b>를 얻습니다(명품 창에서 승급에 씁니다). 명품이 없는 관문에서는 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 지상계 명품 가운데 하나의 정수가 나옵니다. 대신 넘을 때마다 그 계의 적이 병력 +${Math.round(Camp.RUP.hard * 100)}%, 능력 +${Camp.RUP.hardStat}씩 세집니다(${Camp.RUP.hardMax}번까지).</p>
+      <p class="note">넘은 계에 다시 가면, 이미 가진 명품의 관문에서 그 명품의 <b>정수</b>를 얻습니다(명품 창에서 승급에 씁니다). 명품이 없는 관문에서는 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 지상계 명품 가운데 하나의 정수가 나옵니다. 대신 넘을 때마다 그 계의 적이 병력 +${Math.round(Camp.RUP.hard * 100)}%, 능력 +${Camp.RUP.hardStat}씩 세집니다(${Camp.RUP.hardMax}번까지). 명품 승급이 생기기 전에 넘은 횟수는 세지 않습니다.</p>
       <div class="row"><button type="button" class="btn" data-do="back">뒤로</button></div>`,
       { back: () => back(), go: b => { const r = b.dataset.id; K.Snd.play('select'); if (X && X.realm === r && !X.paid) xSheet(back); else partySheet(r, back); } });
   }
@@ -8493,7 +8502,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         if (C.won && C.kept && !C.apart) leg.rup = Camp.relicUpRec(C, leg.rup); // 통일해 둔 판이면 그 판의 것이 곧 기록이다
         else if ((got.ess || []).length) { const u = leg.rup || {}, ess = Object.assign({}, u.ess); for (const r of got.ess) ess[r] = (ess[r] || 0) + 1; leg.rup = { lv: Object.assign({}, u.lv), ess }; }
         const m = (leg.realms = Object.assign({}, leg.realms)), old = m[X.realm] || {};
-        m[X.realm] = { clears: (old.clears || 0) + (win ? 1 : 0), best: Math.max(old.best || 0, win ? R.stages.length : X.stage) };
+        m[X.realm] = { clears: (old.clears || 0) + (win ? 1 : 0), best: Math.max(old.best || 0, win ? R.stages.length : X.stage), hard: (old.hard || 0) + (win ? 1 : 0) }; // hard: 적이 세지는 셈(명품 승급이 생긴 뒤에 넘은 횟수만)
         { xBankKeep(leg); // 끝낸 판의 원정 전공은 이 슬롯의 기록에 맡겨 둔다(다른 계보의 기록에는 넣지 않는다 — 그때는 '이번 판만' 기록이 지닌다)
         }
         store.set(LEGACY_KEY, leg);
