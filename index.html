@@ -867,7 +867,7 @@ const Data = (() => {
     lure:    { name: '유인', int: 86, use: ['confuse', 3], merit: 120, gold: 1200, desc: '적 하나가 거리와 상관없이 제 이동력만큼 내 쪽으로 달려옵니다(맞붙지 않은 적). 지력 차이로 성패가 갈리고, 세 칸을 넘으면 한 칸마다 성공률이 4%p 깎입니다. 총대장은 세 칸 안에서 두 칸만 끌려 나옵니다. 군기는 혼란과 같습니다' },
     sap:     { name: '탈기', int: 88, use: ['rally', 3], merit: 150, gold: 1500, desc: '세 칸 안의 적 하나를 고르면 그 적과, 그 적의 세 칸 안에서 군기가 가장 높은 다른 적까지 군기를 50씩 꺾고 내 군기를 20 얻습니다. 빗나가지 않습니다. 군기 45' },
     rift:    { name: '이간', int: 90, need: ['chain'], merit: 200, gold: 2500, desc: '세 칸 안의 적이 곁에 선 제 편을 평소의 2.5배로 한 번 칩니다(가장 크게 다칠 부대를. 방어 태세·방패벽·막기가 듣지 않습니다). 지력 차이로 성패가 갈리고, 준 피해는 책사의 전공이 됩니다. 군기는 치료와 같습니다' },
-    smoke:   { name: '연막', int: 86, use: ['heal', 3], merit: 120, gold: 1200, desc: '두 칸 안의 아군(나도)이 이틀 동안 적에게 보이지 않아 공격도 계략도 받지 않습니다. 총대장만은 깃발 때문에 맞붙은 적에게 보입니다. 적에게 손을 쓴 부대는 연막이 걷힙니다. 군기는 치료와 같습니다' },
+    smoke:   { name: '연막', int: 86, use: ['heal', 3], merit: 120, gold: 1200, desc: '두 칸 안의 아군(나도)이 이틀 동안 적에게 보이지 않아 공격도 계략도 받지 않습니다. 총대장만은 깃발 때문에 맞붙은 적에게 보입니다(떨어져 있는 적은 총대장도 찾지 못해 다가오지 않습니다). 적에게 손을 쓴 부대는 연막이 걷힙니다. 군기는 치료와 같습니다' },
     again:   { name: '재행동', int: 94, need: ['inspire'], merit: 300, gold: 5000, desc: '두 칸 안의 이미 움직인 아군 하나가 다시 움직입니다. 군기 60, 전투당 한 번' },
   };
   /* 명품: 하나뿐인 장비. 이름난 장수가 지니고 있고, 그 부대를 무너뜨리고 이기면 얻는다. 살 수도 팔 수도 없다.
@@ -1476,7 +1476,7 @@ const Game = (() => {
     return n;
   }
   const veiled = (a, d, dd) => d.veil > 0 && d.side !== a.side && (dd >= 2 || !d.cmd); // 연막 속의 부대는 적에게 보이지 않는다. 깃발을 세운 총대장만은 맞붙은 적에게 보인다
-  const unseen = (a, d) => d.veil > 0 && d.side !== a.side && !d.cmd; // 아예 보이지 않는 부대(적의 조종은 없는 셈 친다)
+  const unseen = (a, d) => d.veil > 0 && d.side !== a.side && (!d.cmd || dist(a.x, a.y, d.x, d.y) >= 2); // 아예 보이지 않는 부대(적의 조종은 없는 셈 친다). 총대장도 맞붙어 있지 않으면 찾지 못한다
   const inRange = (a, ax, ay, d) => { const dd = dist(ax, ay, d.x, d.y); return dd >= 1 && dd <= rangeOf(a) && !veiled(a, d, dd); };
 
   const pathCrit = u => (onPath(u, 'arc', 'a', PATH.from) ? PATH.crit : 0);
@@ -2188,7 +2188,7 @@ const Camp = (() => {
   'use strict';
   const D = typeof Data !== 'undefined' ? Data : require('./data.js');
   const G = typeof Game !== 'undefined' ? Game : require('./logic.js');
-  const VERSION = 7, MAX_SQUAD = 6, MIN_SQUAD_TROOPS = 1500, CAP_UP = 8, RECRUIT_COST = 100, CITY_MAX = 200000;
+  const VERSION = 7, MAX_SQUAD = 6, MIN_SQUAD_TROOPS = 1500, CAP_UP = 8, RECRUIT_COST = 100, CITY_MAX = 250000;
   // 징병: 매력 1당 병사 30명, 100명에 금 4. 모병: 100명에 금 6.
   const DRAFT_PER_CHA = 30, DRAFT_RATE = 0.04, HIRE_RATE = 0.06, INVEST_COST = 300, INVEST_GAIN = 3;
   // 상업 투자는 이미 번성한 도시일수록 비싸다
@@ -2215,10 +2215,10 @@ const Camp = (() => {
   /* 적 장수의 성장: 여덟 달마다 지휘·무력·지력 +1(+8까지), 특화 병과의 병종은 9·23·37달째에 한 단계씩 */
   const GROW = { every: 8, max: 22, mid: [24, 6], late: [72, 5], tierFrom: 9, tierEvery: 14 }; // 적은 처음 두 해는 8달마다, 그 뒤 네 해는 6달마다, 일곱째 해부터는 5달마다 +1씩 자란다
   /* 계승 회차: 한 번 물려받을 때마다 적은 병력 +20%, 능력치 +4, 병종 한 단계 앞에서 시작한다 */
-  const ROUND = { troops: 0.2, stat: 4, gold: 500, tier: 1, squad: 6000, from: 6, stat2: 5, squad2: 8000 }; // squad: 회차마다 적 부대의 병력 상한 +6,000(원정의 적은 따로 맞춘 XP.squad를 쓴다). 8회차부터는 회차마다 능력 +5, 상한 +8,000
+  const ROUND = { troops: 0.25, troops0: 0.2, more: 1.25, stat: 4, gold: 500, tier: 1, squad: 6000, from: 6, stat2: 5, squad2: 8000 }; // troops: 회차마다 적 도시의 첫 병력 +25%(예전 판은 troops0 = 20%였다). more: 지상계 적 부대의 회차 병력 상한을 1.25배로(아군 도시 상한을 25만으로 올리며 함께 올렸다. 탑·사당·원정·그림자 군단은 그대로) // squad: 회차마다 적 부대의 병력 상한 +6,000(원정의 적은 따로 맞춘 XP.squad를 쓴다). 8회차부터는 회차마다 능력 +5, 상한 +8,000
   /* flat: 예전 그대로의 셈(사당·원정의 적과 그림자 군단은 8회차부터의 가속을 받지 않는다) */
   const roundStat = (p, flat) => (flat ? ROUND.stat * (p || 0) : ROUND.stat * Math.min(p || 0, ROUND.from) + ROUND.stat2 * Math.max(0, (p || 0) - ROUND.from));
-  const roundSquad = (C, flat) => { const p = C.plus || 0; return C.squad ? C.squad * p : flat || C.noFoeGear ? ROUND.squad * p : ROUND.squad * Math.min(p, ROUND.from) + ROUND.squad2 * Math.max(0, p - ROUND.from); };
+  const roundSquad = (C, flat) => { const p = C.plus || 0; return C.squad ? C.squad * p : flat || C.noFoeGear ? ROUND.squad * p : (ROUND.squad * Math.min(p, ROUND.from) + ROUND.squad2 * Math.max(0, p - ROUND.from)) * (C.plainFoe ? 1 : ROUND.more); };
   /* 8회차부터의 적 강화(지상계의 싸움에만. 원정·사당·그림자 군단은 그대로):
      장비 강화 몫, 판 첫머리부터의 병종 등급과 덤 정예, 전투 중 원군, 진형, 목책과 함정, 세력의 마지막 도시에서의 최후의 저항 */
   const HARD = { from: 7, top: 9, // from: 8회차(계승 7번), top: 10회차부터 한 단계 더
@@ -2372,6 +2372,11 @@ const Camp = (() => {
     applyShadow(C);
     applyGuests(C);
     D.PLAYER = C.me || 'liu';
+    if (C.foeV !== 2) { // 적 병력을 올리기 전에 시작한 판: 적 도시의 병력을 새 셈만큼 한 번 맞춘다(끝난 판은 그대로)
+      const p = C.plus || 0, f = (1 + ROUND.troops * p) / (1 + ROUND.troops0 * p);
+      if (p > 0 && C.cities && !C.won && !C.lost && !C.noFoeGear) for (const id in C.cities) if (C.cities[id].owner !== D.PLAYER) C.cities[id].troops = Math.round(C.cities[id].troops * f / 100) * 100;
+      C.foeV = 2;
+    }
     for (const id in D.OFF) if (!C.off[id]) { const o = D.OFF[id]; C.off[id] = blank(o); if (o.guest) C.off[id].arts = (o.arts || []).slice(); } // 뒤에 더해진 장수
     if (!C.relic) C.relic = initRelics(C); // 명품이 생기기 전에 시작한 판
     soloDeputies(C);
@@ -2452,7 +2457,7 @@ const Camp = (() => {
       for (const g of C.guests) { C.off[g] = blank(D.OFF[g]); C.off[g].arts = (D.XOFF[g].arts || []).slice(); }
     }
     for (const id in C.off) if (C.off[id].faction === me) inherit(C, id);
-    C.relic = initRelics(C, opts.relics);
+    C.relic = initRelics(C, opts.relics); C.foeV = 2;
     C.relicUp = Object.assign({}, (opts.rup || {}).lv); C.essence = Object.assign({}, (opts.rup || {}).ess);
     return C;
   }
@@ -4352,7 +4357,7 @@ const Camp = (() => {
   }
   /* 탑의 적을 셈하는 판: 지금 판에 그 장수들을 적으로 잠깐 얹는다(원래 판은 건드리지 않는다) */
   function twCamp(C, n, foes) {
-    const P = Object.assign({}, C, { off: Object.assign({}, C.off) }), up = Math.round(TW.stat * (n - 1));
+    const P = Object.assign({}, C, { off: Object.assign({}, C.off), plainFoe: true }), up = Math.round(TW.stat * (n - 1)); // plainFoe: 탑의 적은 지상계에서 올린 병력 상한(ROUND.more)을 받지 않는다
     const any = Object.keys(D.FACTIONS).find(f => f !== D.PLAYER && f !== SHADOW.id && !D.FACTIONS[f].shade && !D.FACTIONS[f].xo);
     for (const id of foes) { const o = blank(D.OFF[id]); o.faction = any; o.up = { lead: up, war: up, int: up }; P.off[id] = o; } // 모두 한 세력의 적으로 친다(세력마다 다른 덤이 층마다 들쭉날쭉하지 않게)
     return P;
@@ -4444,7 +4449,7 @@ const Camp = (() => {
   return { TOWER: TW, towerView, towerFloor, towerStart, towerNext, towerMerits, towerSettle, towerQuit, towerSweep, VERSION, MAX_SQUAD, MIN_SQUAD_TROOPS, CAP_UP, RECRUIT_COST, CITY_MAX, POLICIES, HIRE_RATE, DRAFT_RATE, INVEST_COST, INVEST_GAIN, LEARN, GRACE_MONTHS, FORT, MORALE, ARMS, PACT, SCOUT_INT,
     CUSTOM, statSum, customCities, checkCustom, adopt, inherit, makeLegacy,
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyPlan, deputyLine, xDeputyLine, deputyPins, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
-    SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, RUP, relicLv, relicAt, itemOf, essOf, relicUpState, relicUpgrade, gainEssence, relicUpRec, xHardView, xDropPool, xRehard, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
+    SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, RUP, relicLv, relicAt, itemOf, essOf, relicUpState, relicUpgrade, gainEssence, relicUpRec, xHardView, xDropPool, xRehard, roundSquadAt: p => roundSquad({ plus: p }), equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
     ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, freeState, freeOfficer, pools,
     newGame, stat, statParts, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
@@ -7977,7 +7982,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.22 00:05'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.22 00:45'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -8057,8 +8062,8 @@ if (typeof module !== 'undefined') module.exports = Art32;
           <h3>적의 세기</h3>
           <ul>
             <li>${Camp.AID.from}달이 지나면 적도 이웃 도시에서 원군을 보내고, 두 도시가 함께 쳐들어오기도 합니다.</li>
-            <li>도시 병력 상한 ${fmt(Camp.CITY_MAX)}은 아군 도시에만 있습니다. 적 도시는 살림이 버티는 만큼 병력을 쌓고, 계승 회차마다 적 부대의 병력 상한이 ${fmt(Camp.ROUND.squad)}씩 늘어납니다.</li>
-            <li><b>8회차부터의 적</b>: ① 회차마다 능력 +${Camp.ROUND.stat2}, 부대 상한 +${fmt(Camp.ROUND.squad2)}(7회차까지는 +${Camp.ROUND.stat}, +${fmt(Camp.ROUND.squad)}) ② 장비 강화가 한두 단계 더 높고, 판 첫머리에 승급하지 않는 말미가 ${Camp.HARD.grace[0]}달에서 ${Camp.HARD.grace[1]}달(10회차부터 ${Camp.HARD.grace[2]}달)로 줄며, 9회차부터 회차마다 정예가 하나 더 붙습니다 ③ <b>진형</b>: 방원진(받는 피해 −12%)·학익진(협공 +15%)·봉시진(기병 +18%) 가운데 하나를 폅니다. 총대장 ${Camp.HARD.form.r}칸 안(금빛 점선)의 부대에만 듣고, 적 부대의 절반을 무너뜨리면 풀립니다 ④ <b>목책과 함정</b>: 내가 쳐들어간 야전에 놓입니다. 목책은 옆에서 쳐서 부수고, 함정에 들어서면 병력 ${Math.round(Camp.HARD.trap.loss * 100)}%와 군기 ${Camp.HARD.trap.zeal}을 잃고 그 차례를 쉽니다(함정 칸을 지나서 갈 수는 없습니다) ⑤ <b>늦은 원군</b>: 싸움터 곁에 적의 다른 도시가 있으면 ${Camp.HARD.late.day}일째에 1부대(10회차부터 2부대)가 적 본진 쪽 가장자리로 들어옵니다. 출진 창에 미리 나옵니다 ⑥ <b>최후의 저항</b>: 세력의 마지막 도시에서는 수비 부대가 ${6 + Camp.HARD.stand.extra}까지 나오고, 사기가 가득하며, 군주가 표식(배수진·권토중래·독전)을 두릅니다. 내 도시로 쳐들어온 적은 10회차부터 진형을 펴고 원군을 부릅니다(목책과 함정은 놓지 않습니다). 원정·사당·그림자 군단은 그대로입니다.</li>
+            <li>도시 병력 상한 ${fmt(Camp.CITY_MAX)}은 아군 도시에만 있습니다. 적 도시는 살림이 버티는 만큼 병력을 쌓고, 계승 회차마다 적 부대의 병력 상한이 ${fmt(Camp.ROUND.squad * Camp.ROUND.more)}씩(8회차부터 ${fmt(Camp.ROUND.squad2 * Camp.ROUND.more)}씩) 늘어납니다.</li>
+            <li><b>8회차부터의 적</b>: ① 회차마다 능력 +${Camp.ROUND.stat2}, 부대 상한 +${fmt(Camp.ROUND.squad2 * Camp.ROUND.more)}(7회차까지는 +${Camp.ROUND.stat}, +${fmt(Camp.ROUND.squad * Camp.ROUND.more)}) ② 장비 강화가 한두 단계 더 높고, 판 첫머리에 승급하지 않는 말미가 ${Camp.HARD.grace[0]}달에서 ${Camp.HARD.grace[1]}달(10회차부터 ${Camp.HARD.grace[2]}달)로 줄며, 9회차부터 회차마다 정예가 하나 더 붙습니다 ③ <b>진형</b>: 방원진(받는 피해 −12%)·학익진(협공 +15%)·봉시진(기병 +18%) 가운데 하나를 폅니다. 총대장 ${Camp.HARD.form.r}칸 안(금빛 점선)의 부대에만 듣고, 적 부대의 절반을 무너뜨리면 풀립니다 ④ <b>목책과 함정</b>: 내가 쳐들어간 야전에 놓입니다. 목책은 옆에서 쳐서 부수고, 함정에 들어서면 병력 ${Math.round(Camp.HARD.trap.loss * 100)}%와 군기 ${Camp.HARD.trap.zeal}을 잃고 그 차례를 쉽니다(함정 칸을 지나서 갈 수는 없습니다) ⑤ <b>늦은 원군</b>: 싸움터 곁에 적의 다른 도시가 있으면 ${Camp.HARD.late.day}일째에 1부대(10회차부터 2부대)가 적 본진 쪽 가장자리로 들어옵니다. 출진 창에 미리 나옵니다 ⑥ <b>최후의 저항</b>: 세력의 마지막 도시에서는 수비 부대가 ${6 + Camp.HARD.stand.extra}까지 나오고, 사기가 가득하며, 군주가 표식(배수진·권토중래·독전)을 두릅니다. 내 도시로 쳐들어온 적은 10회차부터 진형을 펴고 원군을 부릅니다(목책과 함정은 놓지 않습니다). 원정·사당·그림자 군단은 그대로입니다.</li>
             <li><b>군세</b>: 도시가 ${Camp.HOST.from}곳을 넘는 적 세력은 넘는 도시마다 부대 병력 상한이 ${Math.round(Camp.HOST.per * 100)}%씩 늘어납니다(${Math.round(Camp.HOST.max * 100)}%까지). 적 도시를 눌러 보면 나옵니다. 큰 세력은 커지기 전에 꺾거나, 도시를 빼앗아 힘을 빼세요.</li>
             <li>적 장수는 달이 갈수록 자랍니다. 처음 두 해는 ${Camp.GROW.every}달마다, 그 뒤 네 해는 ${Camp.GROW.mid[1]}달마다, 일곱째 해부터는 ${Camp.GROW.late[1]}달마다 능력이 1씩 오릅니다(+${Camp.GROW.max}까지). 판을 오래 끌수록 적이 빨리 강해집니다.</li>
             <li>물려받아 시작한 판(2회차부터)에서는 적 장수도 장비를 갖춥니다. 장비의 등급은 두 회차마다 하나씩 올라 8회차부터 가장 좋은 것(신검·한혈마·신갑)이 되고, 강화는 내 강화 상한의 8분의 1만큼 따라옵니다${C && Camp.foeGrade(C) ? ` (지금 ${Camp.foeGrade(C)}등급 · 강화 +${Camp.foeEnh(C)})` : ''}. 그림자 군단과 원정의 적은 해당하지 않습니다.</li>
@@ -8670,7 +8675,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         <p class="dim"><b style="color:#f5cf58">${D.SCENARIO.name}</b> — ${D.SCENARIO.desc} 도시 ${Object.keys(D.CITIES).length}곳, 세력 ${Object.keys(D.FACTIONS).length}개, 장수 ${Object.keys(D.OFF).length}명.</p>
         ${(() => { const g = store.get(SAVE_KEY); return g && g.v !== Camp.VERSION ? '<p class="note" style="color:#f39480">지도와 장수가 크게 바뀌어, 하던 판은 이어 할 수 없습니다. 계승 기록(성장·장비·명품)은 그대로 남아 있습니다.</p>' : ''; })()}
         ${leg ? `<div class="seg" role="group" aria-label="계승">${runLeg ? `<button type="button" style="line-height:1.3;padding:7px 2px" data-do="leg" data-v="run" aria-pressed="${m.src === 'run'}">이번 판만<br>${runLeg.clears + 1}회차</button>` : ''}<button type="button"${runLeg ? ' style="line-height:1.3;padding:7px 2px"' : ''} data-do="leg" data-v="slot" aria-pressed="${m.src === 'slot'}">${runLeg ? `기존 기록<br>${leg.clears + 1}회차` : `성장 물려받기 (${leg.clears + 1}회차)`}</button><button type="button" data-do="leg" data-v="off" aria-pressed="${m.src === 'off'}">처음부터</button></div>
-          <p class="note" style="margin-top:8px">${L() ? `${m.src === 'run' ? '방금 통일한 판에서 키운 장수' : runLeg ? (C.apart ? '이 슬롯의 기존 기록에 있는 장수' : '이 슬롯의 기존 기록(예전 판과 이번 판이 합쳐진 것)에 있는 장수') : '지난 통일에서 키운 장수'} ${Object.keys(L().offs).length}명의 단련·돌파·초월·병종·특기와 장비(강화·정예 등급 포함)를 물려받습니다. 그 장수가 내 세력일 때만 되살아나고, 적으로 만나면 평범합니다(등용하거나 투항시키면 돌아옵니다). 대신 적은 병력이 ${pc(L().clears * Camp.ROUND.troops)}% 많고, 장수 능력이 +${L().clears * Camp.ROUND.stat}에서 시작하며, ${Camp.GROW.tierFrom}달째부터는 적의 병종도 ${L().clears}단계 앞서 오릅니다. 적 부대의 병력 상한도 +${fmt(L().clears * Camp.ROUND.squad)} 늘고, 적 도시에는 병력 상한이 없습니다. 장비 강화와 정예 등급의 상한은 +${Camp.ENH.per * (L().clears + 1)}까지 넓어집니다.${m.src === 'slot' && runLeg && C.apart ? ' 방금 통일한 판에서 키운 것은 이어지지 않습니다.' : ''}` : '물려받지 않고 처음 상태로 시작합니다. 기록은 지워지지 않습니다.'}</p>` : ''}
+          <p class="note" style="margin-top:8px">${L() ? `${m.src === 'run' ? '방금 통일한 판에서 키운 장수' : runLeg ? (C.apart ? '이 슬롯의 기존 기록에 있는 장수' : '이 슬롯의 기존 기록(예전 판과 이번 판이 합쳐진 것)에 있는 장수') : '지난 통일에서 키운 장수'} ${Object.keys(L().offs).length}명의 단련·돌파·초월·병종·특기와 장비(강화·정예 등급 포함)를 물려받습니다. 그 장수가 내 세력일 때만 되살아나고, 적으로 만나면 평범합니다(등용하거나 투항시키면 돌아옵니다). 대신 적은 병력이 ${pc(L().clears * Camp.ROUND.troops)}% 많고, 장수 능력이 +${L().clears * Camp.ROUND.stat}에서 시작하며, ${Camp.GROW.tierFrom}달째부터는 적의 병종도 ${L().clears}단계 앞서 오릅니다. 적 부대의 병력 상한도 +${fmt(Camp.roundSquadAt(L().clears))} 늘고, 적 도시에는 병력 상한이 없습니다. 장비 강화와 정예 등급의 상한은 +${Camp.ENH.per * (L().clears + 1)}까지 넓어집니다.${m.src === 'slot' && runLeg && C.apart ? ' 방금 통일한 판에서 키운 것은 이어지지 않습니다.' : ''}` : '물려받지 않고 처음 상태로 시작합니다. 기록은 지워지지 않습니다.'}</p>` : ''}
         <h3>내가 만든 세력</h3>
         ${own ? `<div class="lst">${own}</div>` : '<p class="dim">아직 만든 세력이 없습니다.</p>'}
         <div class="row"><button type="button" class="btn" data-do="make">새 세력 만들기</button></div>
