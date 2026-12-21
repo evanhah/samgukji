@@ -2488,7 +2488,7 @@ const Camp = (() => {
   /* 명품 승급: 원정에서 이미 가진 명품의 관문을 다시 넘으면 그 명품의 정수를 하나 얻고(C.essence), 정수를 모아 세 단계까지 올린다(C.relicUp).
      단계마다 명품이 주는 수치가 처음 값의 rate만큼 늘고(전투 이동은 그대로), 마지막 단계에서 그 명품만의 힘(gift)이 열린다. 단계와 정수는 다음 회차로 이어진다.
      넘은 계는 다시 갈 때마다 적이 세진다: 넘은 횟수마다 병력 +hard, 능력 +hardStat(hardMax번까지). */
-  const RUP = { max: 3, need: [1, 2, 3], rate: 0.2, hard: 0.08, hardStat: 2, hardMax: 10,
+  const RUP = { max: 3, need: [1, 2, 3], rate: 0.2, hard: 0.08, hardStat: 2, hardMax: 10, drop: 0.55, // drop: 명품이 없는 관문을 넘었을 때 지상계 명품의 정수가 나올 확률
     gift: {
       x_r_book: { name: '사면초가', desc: '살아 있는 동안 상대 모든 부대의 군기를 차례마다 3 깎습니다', fx: { dirge: 3 } },
       x_r_sword: { name: '대풍가', desc: '제 차례마다 두 칸 안 아군의 군기를 5 올립니다', fx: { anthem: 5 } },
@@ -2547,6 +2547,8 @@ const Camp = (() => {
     const ess = {}; for (const r in C.essence || {}) if (D.RELICS[r] && C.essence[r] > 0) ess[r] = C.essence[r];
     return { lv, ess };
   }
+  /* 지상계 명품의 정수가 나올 수 있는 것: 내가 가진 지상계 명품 가운데 아직 정수가 모자란 것(이번 원정에서 이미 얻은 몫 held는 뺀다) */
+  const xDropPool = (C, held) => Object.keys(D.RELICS).filter(r => !D.RELICS[r].realm && relicMine(C, r) && essLeft(C, r) - (held || []).filter(h => h === r).length > 0);
   const xHardOf = n => Math.min(RUP.hardMax, n || 0);
   const xHardView = n => { const h = xHardOf(n); return { n: h, troops: Math.round(RUP.hard * h * 100), stat: RUP.hardStat * h }; };
   function equipRelic(C, r, id) {
@@ -4139,6 +4141,10 @@ const Camp = (() => {
       for (const r of node.relics || []) if (!X.got.relics.includes(r)) { X.got.relics.push(r);
         if (!C || !relicMine(C, r)) lines.push(`★ ${D.ITEMS[r].name}${eulOf(D.ITEMS[r].name)} 얻었습니다`);
         else if (essLeft(C, r) > 0) lines.push(`★ ${D.ITEMS[r].name}의 정수를 얻었습니다`); }
+      if (C && !(node.relics || []).length && rnd() < RUP.drop) { // 명품이 없는 관문: 지상계 명품의 정수가 나올 수 있다
+        const pool = xDropPool(C, X.got.ess);
+        if (pool.length) { const r = pool[Math.floor(rnd() * pool.length)]; X.got.ess = (X.got.ess || []).concat(r); lines.push(`★ ${D.ITEMS[r].name}의 정수를 얻었습니다`); }
+      }
       X.stage++;
       if (X.stage >= R.stages.length) { X.over = 'win'; lines.push(`${R.name}의 끝에 닿았습니다`); return { win, lines }; }
       const keys = Object.keys(D.BOONS), pick = [];
@@ -4178,7 +4184,8 @@ const Camp = (() => {
     return { id, name: o.name, lore: o.lore || '', type: o.type, lead: o.lead, war: o.war, int: o.int, pol: o.pol, cha: o.cha, temper: D.TEMPERS[o.kit].name, arts: (o.arts || []).map(k => D.ARTS[k].name) }; }));
   /* 원정에서 얻은 것을 지금 판에 들인다(명품은 창고로, 동료는 내 장수로, 끝까지 넘었으면 천명) */
   function xReward(C, X) {
-    const out = { relics: [], guests: [], seals: 0, ess: [] };
+    const out = { relics: [], guests: [], seals: 0, ess: [], drops: [] };
+    for (const r of X.got.ess || []) if (gainEssence(C, r)) { out.ess.push(r); out.drops.push(r); } // 관문에서 나온 지상계 명품의 정수
     for (const r of X.got.relics) if (D.RELICS[r]) { if (!relicMine(C, r)) { C.relic[r] = 'store'; out.relics.push(r); } else if (gainEssence(C, r)) out.ess.push(r); } // 이미 가진 명품이면 그 정수를 얻는다
     for (const g of X.got.guests) if (addGuest(C, g)) out.guests.push(g);
     if (X.over === 'win') { C.seals = (C.seals || 0) + XP.seals; out.seals = XP.seals; }
@@ -4382,7 +4389,7 @@ const Camp = (() => {
   return { TOWER: TW, towerView, towerFloor, towerStart, towerNext, towerMerits, towerSettle, towerQuit, VERSION, MAX_SQUAD, MIN_SQUAD_TROOPS, CAP_UP, RECRUIT_COST, CITY_MAX, POLICIES, HIRE_RATE, DRAFT_RATE, INVEST_COST, INVEST_GAIN, LEARN, GRACE_MONTHS, FORT, MORALE, ARMS, PACT, SCOUT_INT,
     CUSTOM, statSum, customCities, checkCustom, adopt, inherit, makeLegacy,
     BREAK, ASC, ASC_TEXT, capUp, breakState, breakThrough, ascKind, kindOf, kindList, rekind, ascOf, ascCount, HARD, hardLv, roundStat, roundSquad, foeShare, lastStand, lateAid, varyField, VARY, godOf, godRefresh, godState, godUp, DEPUTY, DEPUTY_MAINS, oldPairs, mainOrder, followPlan, lastFollow: () => followed, ownReach, moveWhy, moveMany, strayDeputies, gatherDeputies, oldPairs, setDeputy, autoDeputies, clearDeputies, deputyView, deputyPlan, deputyLine, xDeputyLine, deputyPins, deputyNow, carryOf, CARRY, HOST, hostOf, ascLv, ascFx, ascDesc, ascState, ascend, capOf,
-    SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, RUP, relicLv, relicAt, itemOf, essOf, relicUpState, relicUpgrade, gainEssence, relicUpRec, xHardView, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
+    SQUAD_PER_LEAD, capLead, capOf, roomOf, REPATH, SIEGE, gateHp, pathOf, repath, artsOf, artState, learnArt, rawGear, relicsOf, relicMine, myRelics, legacyRelics, RUP, relicLv, relicAt, itemOf, essOf, relicUpState, relicUpgrade, gainEssence, relicUpRec, xHardView, xDropPool, equipRelic, stowRelic, canReturn, returnRelic, returnable, ftrait, myTrait, bondsFor, swornOf, swearState, swear, priceOf,
     ALLY, allyOn, allyChance, offerAlly, strikeTargets, allyStrike, DEMAND, demandState, demand, INCITE, inciteState, incite, SELL, RANK, GROW, ROUND, ENH, ELITE, roundOf, enhCap, enhLv, enhFx, enhState, enhance, enhPlan, enhanceAll, FOE_GEAR, foeGeared, foeEnh, foeGrade, SHADOW, isShade, shadowDue, riseShadow, applyShadow, shadePick, capture, XP, xRecord, xOpen, xRoster, xStart, xAdopt, xMembers, xNodes, xView, xBattle, xSettle, xPay, xBoon, xRecruit, xRecruitView, xReward, SHRINE: SH, shrineView, shrineStart, shrineGains, shrineSettle, addGuest, withRealm, undoState, undoBuy, ownedOf, canRegain, regainList, regain, eliteOf, eliteCap, tierLabel, AID, aiGrow, tierOf, rankState, promote, bulkQuote, buyMany, reinforcements, raidPlan, defenseCands, lastOut, soloDeputies, freeState, freeOfficer, pools,
     newGame, stat, statParts, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
@@ -7602,14 +7609,14 @@ if (typeof module !== 'undefined') module.exports = Art32;
   /* 명품 목록: 누가 무엇을 지녔는지 */
   function relicSheet(back, keep, text) {
     const rows = Object.keys(D.RELICS).map(r => { const up = Camp.relicUpState(C, r), it = up.now, at = C.relic[r], mine = Camp.relicMine(C, r), o = at !== 'store' ? C.off[at] : null;
-      const upLine = !mine || !(up.gift || up.have || up.lv) ? '' : `<br><span style="color:#f5cf58">${up.full ? `끝까지 승급했습니다` : `정수 ${up.have} / ${up.need} · 다음 ${up.next.lv}단: ${up.next.desc.split(' · ').map(t => (t.length < 16 ? `<span style="white-space:nowrap">${t}</span>` : t)).join(' · ')}`}</span>`;
+      const upLine = !mine ? '' : `<br><span style="color:#f5cf58">${up.full ? `끝까지 승급했습니다` : `정수 ${up.have} / ${up.need} · 다음 ${up.next.lv}단: ${up.next.desc.split(' · ').map(t => (t.length < 16 ? `<span style="white-space:nowrap">${t}</span>` : t)).join(' · ')}`}</span>`;
       const upBtn = mine && up.ok ? `<button type="button" class="btn sm seal" style="min-width:52px;padding:0 6px" data-do="up" data-id="${r}">승급</button>` : '';
       const where = at === 'store' ? '내 창고' : o && D.OFF[at] ? `${D.OFF[at].name} · ${o.faction ? D.FACTIONS[o.faction].name : '재야'} · ${cname(o.city)}` : '아직 얻지 못했습니다(원정에서 얻습니다)';
       return `<div class="srow"><div>${D.SLOTS[it.slot]}</div><div><b${mine ? ' style="color:#f5cf58"' : ''}>★ ${it.name}</b><i>${it.desc}<br><span class="lore">원래 주인 ${(D.OFF[it.owner] || D.XOFF[it.owner] || { name: '?' }).name} · ${it.lore}</span><br>지금: ${where}${upLine}</i></div><div class="stack">${upBtn}${Camp.canReturn(C, r) ? `<button type="button" class="btn sm" style="min-width:52px;padding:0 6px;line-height:1.25" data-do="give" data-id="${r}">돌려<br>주기</button>` : upBtn ? '' : mine ? (at === it.owner ? '주인' : '보유') : ''}</div></div>`; }).join('');
     const back1 = Camp.returnable(C);
     K.openSheet(`<h2>명품</h2><p class="dim">가진 것 ${Camp.myRelics(C).length} / ${Object.keys(D.RELICS).length}</p>${text ? `<p class="note" style="color:#f5cf58">${text}</p>` : ''}${back1.length > 1 ? `<div class="row"><button type="button" class="btn" data-do="giveAll">원래 주인에게 모두 돌려주기 (${back1.length})</button></div>` : ''}${rows}
       <p class="note">명품은 하나뿐인 장비입니다. 적장이 지닌 것은 전투에서 그 부대를 무너뜨리고 이기면 얻고, 지닌 장수가 내 세력이 되면 함께 옵니다. 얻은 명품은 장비 창에서 누구에게든 끼울 수 있고, 통일하면 다음 회차로 이어집니다. 원래 주인이 내 장수라면 여기서 바로 돌려줄 수 있습니다. 그 장수가 같은 자리에 끼고 있던 장비는 벗어 두고(가진 것으로 남습니다), 다른 명품이었다면 창고로 갑니다.</p>
-      <p class="note"><b>승급</b>: 원정에서 얻는 명품은, 이미 가진 채로 그 관문을 다시 넘으면 <b>정수</b>를 하나 얻습니다. 정수 ${Camp.RUP.need.join('·')}개로 차례로 ${Camp.RUP.max}단까지 올리고, 단마다 수치가 처음 값의 ${Math.round(Camp.RUP.rate * 100)}%만큼 늡니다(전투 이동은 그대로). ${Camp.RUP.max}단에서는 그 명품만의 힘이 열립니다. 단과 정수는 다음 회차로 이어집니다.</p>
+      <p class="note"><b>승급</b>: 원정에서 얻는 명품은, 이미 가진 채로 그 관문을 다시 넘으면 <b>정수</b>를 하나 얻습니다. 지상계 명품의 정수는 원정에서 명품이 없는 관문을 넘을 때 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 것 가운데 하나가 나옵니다. 정수 ${Camp.RUP.need.join('·')}개로 차례로 ${Camp.RUP.max}단까지 올리고, 단마다 수치가 처음 값의 ${Math.round(Camp.RUP.rate * 100)}%만큼 늡니다(전투 이동은 그대로). ${Camp.RUP.max}단에서는 그 명품만의 힘이 열립니다(지금은 원정에서 얻는 명품만). 단과 정수는 다음 회차로 이어집니다.</p>
       <div class="row"><button type="button" class="btn" data-do="back">뒤로</button></div>`, { back: () => back(),
         up: b => { const r = b.dataset.id; if (!Camp.relicUpgrade(C, r)) return; rupKeep(); K.Snd.play('win'); saveC(); render(); const st = Camp.relicUpState(C, r); relicSheet(back, true, `${st.now.name}: ${st.now.desc}`); },
         give: b => { if (Camp.returnRelic(C, b.dataset.id)) { K.Snd.play('win'); saveC(); render(); relicSheet(back, true); } },
@@ -7908,7 +7915,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 19:10'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.21 19:40'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -8039,7 +8046,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
           <h3>장비</h3>
           <ul>
             <li>장비 강화: 육성 창의 '강화' 탭이나 장비 창에서 합니다. ${ENH_ALL} 세 번째 단계마다 특수 효과(모든 공격 +${pc(EN.atk)}%, 이동 +${EN.move}, 막기 ${pc(EN.dodge)}%, 재기)가 붙습니다.</li>
-            <li>명품: 하나뿐인 장비 ${Object.keys(D.RELICS).length}가지를 이름난 장수들이 지니고 있습니다. 전투에서 그 부대를 무너뜨리고 이기면 얻고, 장비 창에서 누구에게든 끼울 수 있으며, 다음 회차로 이어집니다. '소식' 창의 명품 단추에서 누가 무엇을 지녔는지 봅니다. 원정에서 얻는 명품은 정수를 모아 ${Camp.RUP.max}단까지 승급할 수 있습니다(같은 창).</li>
+            <li>명품: 하나뿐인 장비 ${Object.keys(D.RELICS).length}가지를 이름난 장수들이 지니고 있습니다. 전투에서 그 부대를 무너뜨리고 이기면 얻고, 장비 창에서 누구에게든 끼울 수 있으며, 다음 회차로 이어집니다. '소식' 창의 명품 단추에서 누가 무엇을 지녔는지 봅니다. 명품은 원정에서 정수를 모아 ${Camp.RUP.max}단까지 승급할 수 있습니다(같은 창).</li>
           </ul>`,
       art: () => `
           <h3>책사와 계략</h3>
@@ -8057,7 +8064,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
             <li><b>무한의 탑</b>: 덜 키운 장수의 전공을 쌓는 곳입니다. 층마다 전투 한 번, ${Camp.TOWER.span}층마다 옛 영웅이 지키는 관문이 있고, 장수 ${Camp.TOWER.party}명이 병력 상한을 채워 들어가 질 때까지 오릅니다(도시의 병력은 쓰지 않습니다). <b>층 보상인 전공은 나선 장수 모두가 똑같이 받으므로</b>, 센 장수를 총대장으로 세워 덜 키운 장수를 데리고 오르면 됩니다. 한 사람마다 전공은 ${Camp.TOWER.merit} + ${Camp.TOWER.meritUp} × 층수(관문은 ${Camp.TOWER.boss}배)이고, 이번 판에서 처음 넘는 층은 전액, 다시 넘는 층은 ${Math.round(Camp.TOWER.again * 100)}%입니다. 층을 넘으면 잃은 병력의 ${Math.round(Camp.TOWER.heal * 100)}%가 돌아오고, 층 사이에서 언제든 그만 오를 수 있으며, 넘은 구간의 첫 층에서 다시 시작할 수 있습니다. 기록은 판마다 새로 시작합니다.</li>
             <li><b>영웅의 사당</b>: 도움 창의 '영웅의 사당'에서 천명 하나를 바치고 옛 영웅(한신·장량·범증·유방·항우)과 열흘을 겨룹니다. 이기고 지는 것보다 준 피해가 보상을 정합니다 — 준 피해만큼 전공·병종 경험·금을 얻고, 무너뜨리면 1.5배입니다. 도시의 병력은 쓰지 않습니다.</li>
             <li><b>원정</b>: 천하를 한 번 통일한 뒤, 도움 창의 '원정'에서 지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 계는 지상계(삼국지) → 잊혀진 고대(초한지) → 신선계(서유기) → 천상계(봉신연의) 순으로 열리고, 위로 갈수록 적이 강합니다. 관문마다 적 부대를 모두 무너뜨려야 하고, 병력은 이길 때마다 잃은 것의 35%만 돌아옵니다. 얻은 명품과 동료(계마다 둘까지)는 지금 판과 다음 회차로 이어집니다. 원정에서 세운 전공은 사당처럼 전투가 끝날 때마다 지금 판의 장수들이 바로 받습니다 — 통일을 마친 판에서 떠났으면 맡겨 두었다가 다음 회차에 받습니다. 지금 하는 판은 원정과 따로 남습니다.</li>
-            <li><b>다시 넘는 계와 명품 승급</b>: 넘은 계에 다시 가서, 이미 가진 명품의 관문을 넘으면 그 명품의 정수를 하나 얻습니다(끝까지 가지 못해도 넘은 관문의 것은 남습니다). 정수 ${Camp.RUP.need.join('·')}개로 차례로 ${Camp.RUP.max}단까지 올리며, 단마다 수치가 처음 값의 ${Math.round(Camp.RUP.rate * 100)}%만큼 늘고 ${Camp.RUP.max}단에서 그 명품만의 힘이 열립니다. 승급은 '소식' 창의 명품 단추에서 합니다. 계를 끝까지 넘을 때마다 그 계의 적은 병력 +${Math.round(Camp.RUP.hard * 100)}%, 능력 +${Camp.RUP.hardStat}씩 세집니다(${Camp.RUP.hardMax}번까지).</li>
+            <li><b>다시 넘는 계와 명품 승급</b>: 넘은 계에 다시 가서, 이미 가진 명품의 관문을 넘으면 그 명품의 정수를 하나 얻습니다(끝까지 가지 못해도 넘은 관문의 것은 남습니다). 명품이 없는 관문에서는 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 지상계 명품 가운데 무작위 하나의 정수가 나옵니다(처음 가는 계에서도). 정수 ${Camp.RUP.need.join('·')}개로 차례로 ${Camp.RUP.max}단까지 올리며, 단마다 수치가 처음 값의 ${Math.round(Camp.RUP.rate * 100)}%만큼 늘고 ${Camp.RUP.max}단에서 그 명품만의 힘이 열립니다(지금은 원정에서 얻는 명품만). 승급은 '소식' 창의 명품 단추에서 합니다. 계를 끝까지 넘을 때마다 그 계의 적은 병력 +${Math.round(Camp.RUP.hard * 100)}%, 능력 +${Camp.RUP.hardStat}씩 세집니다(${Camp.RUP.hardMax}번까지).</li>
             <li><b>그림자 군단</b>: 성장을 물려받은 판(2회차부터)에서 천하의 절반을 쥐면, 지난 회차에 그대가 키운 장수들이 '옛 ○○'이라는 이름으로 일어서 남은 세력 가운데 가장 큰 곳을 삼킵니다. 지난 회차의 성장·장비·병종·계략을 그대로 쓰고, 어떤 약조도 통하지 않습니다. 마지막 도시를 빼앗으면 사라지며 천명을 하나 더 얻습니다. 싸우다 투항해 내 편이 된 옛 장수는 그 판이 끝날 때까지 남지만, 다음 회차로는 넘어가지 않습니다.</li>
           </ul>`,
     };
@@ -8254,7 +8261,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       <p class="dim">지금까지 키운 장수 여섯을 골라 다른 계(界)로 떠납니다. 관문을 차례로 넘으며, 병력은 이길 때마다 일부만 돌아옵니다. 지금 하는 판은 그대로 남습니다.</p>
       <div class="lst">${rows}</div>
       <p class="note">원정에서 얻은 명품과 동료는 지금 판과 다음 회차로 이어집니다. 한 계에서 동료로 삼을 수 있는 인물은 둘까지입니다. 계가 높아질수록 적이 강해집니다.</p>
-      <p class="note">넘은 계에 다시 가면, 이미 가진 명품의 관문에서 그 명품의 <b>정수</b>를 얻습니다(명품 창에서 승급에 씁니다). 대신 넘을 때마다 그 계의 적이 병력 +${Math.round(Camp.RUP.hard * 100)}%, 능력 +${Camp.RUP.hardStat}씩 세집니다(${Camp.RUP.hardMax}번까지).</p>
+      <p class="note">넘은 계에 다시 가면, 이미 가진 명품의 관문에서 그 명품의 <b>정수</b>를 얻습니다(명품 창에서 승급에 씁니다). 명품이 없는 관문에서는 ${Math.round(Camp.RUP.drop * 100)}% 확률로, 가진 지상계 명품 가운데 하나의 정수가 나옵니다. 대신 넘을 때마다 그 계의 적이 병력 +${Math.round(Camp.RUP.hard * 100)}%, 능력 +${Camp.RUP.hardStat}씩 세집니다(${Camp.RUP.hardMax}번까지).</p>
       <div class="row"><button type="button" class="btn" data-do="back">뒤로</button></div>`,
       { back: () => back(), go: b => { const r = b.dataset.id; K.Snd.play('select'); if (X && X.realm === r && !X.paid) xSheet(back); else partySheet(r, back); } });
   }
@@ -8288,7 +8295,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
     const mem = v.members.map(m => `<div class="srow"><div>${TY(m.type)}</div><div><b>${m.name}${m.ally ? '<span class="gr asc">동료</span>' : ''}</b><i>${m.tname} · 병력 ${fmt(m.troops)} / ${fmt(m.cap)} ${bar(m.troops, m.cap)}</i></div><div></div></div>`).join('');
     const nodes = X.battle ? '' : v.nodes.map(n => `<div class="xnode"><h3>${n.name} <span class="dim">${n.field}</span></h3><p>${n.text}</p>
       <div class="lst">${n.foes.map(f => `<div class="srow"><div>${TY(f.type)}</div><div><b${f.boss ? ' style="color:#f39480"' : ''}>${f.name}${f.cmd ? '<span class="gr">총대장</span>' : ''}${f.marks.map(k => `<span class="gr asc">${k.name}</span>`).join('')}</b><i>지휘 ${f.lead} · 무력 ${f.war} · 지력 ${f.int} · 병력 ${fmt(f.troops)}${f.marks.map(k => `<br>${k.name}: ${k.desc}`).join('')}</i></div><div></div></div>`).join('')}</div>
-      <p class="note">${[n.rids.length ? `넘으면 ${n.rids.map(r => (Camp.relicMine(C, r) ? (xEssFull(r) ? `${D.ITEMS[r].name}(정수는 다 모았습니다)` : `${D.ITEMS[r].name}의 정수`) : `★${D.ITEMS[r].name}`)).join(' · ')}` : '', n.recruit ? '넘으면 만난 인물 가운데 하나를 동료로 삼을 수 있습니다' : ''].filter(Boolean).join(' · ') || '넘으면 다음 관문으로 갑니다'}</p>
+      <p class="note">${[n.rids.length ? `넘으면 ${n.rids.map(r => (Camp.relicMine(C, r) ? (xEssFull(r) ? `${D.ITEMS[r].name}(정수는 다 모았습니다)` : `${D.ITEMS[r].name}의 정수`) : `★${D.ITEMS[r].name}`)).join(' · ')}` : '', !n.rids.length && Camp.xDropPool(C, X.got.ess).length ? `넘으면 ${Math.round(Camp.RUP.drop * 100)}% 확률로 지상계 명품의 정수 하나` : '', n.recruit ? '넘으면 만난 인물 가운데 하나를 동료로 삼을 수 있습니다' : ''].filter(Boolean).join(' · ') || '넘으면 다음 관문으로 갑니다'}</p>
       <div class="row"><button type="button" class="btn seal" data-do="node" data-id="${n.id}">${v.nodes.length > 1 ? `${n.name} 쪽으로 간다` : '싸우러 간다'}</button></div></div>`).join(v.nodes.length > 1 ? '<p class="dim" style="text-align:center">— 갈림길: 둘 중 한 곳만 갑니다 —</p>' : '');
     K.openSheet(`<h2>${R.name} <span class="dim">관문 ${X.stage + 1}/${R.stages.length}</span></h2>
       ${X.hard ? `<p class="note">다시 넘는 길 — 적 병력 +${Camp.xHardView(X.hard).troops}% · 능력 +${Camp.xHardView(X.hard).stat}</p>` : ''}
@@ -8493,11 +8500,12 @@ if (typeof module !== 'undefined') module.exports = Art32;
       <p>${win ? `${R.stages.length}개의 관문을 모두 넘었습니다.` : `관문 ${X.stage + (X.over === 'lose' ? 1 : 0)}/${R.stages.length}에서 ${X.over === 'quit' ? '발길을 돌렸습니다' : '물러났습니다'}. 넘은 관문 ${X.wins}곳.`}</p>
       <div class="lst">
         ${X.got.relics.map(r => `<div class="srow"><div>명품</div><div><b style="color:#f5cf58">★ ${D.ITEMS[r].name}</b><i>${got.relics.includes(r) ? `${D.ITEMS[r].desc} · 창고에 넣었습니다` : (got.ess || []).includes(r) ? `정수를 하나 얻었습니다(가진 정수 ${Camp.essOf(C, r)}) · 명품 창에서 승급에 씁니다` : '이미 가지고 있습니다 · 정수는 다 모았습니다'}</i></div><div></div></div>`).join('')}
+        ${[...new Set(got.drops || [])].map(r => `<div class="srow"><div>정수</div><div><b style="color:#f5cf58">★ ${D.ITEMS[r].name}의 정수${got.drops.filter(x => x === r).length > 1 ? ` ${got.drops.filter(x => x === r).length}개` : ''}</b><i>가진 정수 ${Camp.essOf(C, r)} · 명품 창에서 승급에 씁니다</i></div><div></div></div>`).join('')}
         ${X.got.guests.map(g => `<div class="srow"><div>동료</div><div><b>${D.XOFF[g].name}</b><i>${D.XOFF[g].lore || ''}${got.guests.includes(g) ? ` · ${cname(C.off[g].city)}에 왔습니다` : ''}</i></div><div></div></div>`).join('')}
         ${got.seals ? `<div class="srow"><div>천명</div><div><b>천명 ${got.seals}</b><i>초월에 쓰입니다</i></div><div></div></div>` : ''}
         ${got.merit ? `<div class="srow"><div>전공</div><div><b>전공 ${fmt(got.merit)}</b><i>${Object.keys(got.merits).sort((a, b) => got.merits[b] - got.merits[a]).map(id => `${oname(id)} +${fmt(got.merits[id])}`).join(' · ')}<br>${got.banked ? '통일을 마친 판이라 맡겨 둡니다. 다음 회차에서 그 장수가 내 편이 될 때 받습니다.' : '전투가 끝날 때마다 지금 판의 장수들이 바로 받았습니다.'}</i></div><div></div></div>` : ''}
       </div>
-      ${X.got.relics.length + X.got.guests.length + (got.seals || 0) + (got.merit || 0) ? '' : '<p class="dim">이번에는 얻은 것이 없습니다.</p>'}
+      ${X.got.relics.length + X.got.guests.length + (got.drops || []).length + (got.seals || 0) + (got.merit || 0) ? '' : '<p class="dim">이번에는 얻은 것이 없습니다.</p>'}
       <p class="note">${win ? `${(() => { const nx = Object.keys(D.REALMS).find(r => D.REALMS[r].need === X.realm), N = nx && D.REALMS[nx]; return N ? (N.stages ? `다음 계 <b>${N.name}</b>(${N.sub})의 길이 열렸습니다.` : `다음 계 ${N.name}의 길은 아직 준비 중입니다.`) : '가장 높은 계를 넘었습니다.'; })()} 같은 계에 다시 가면 남은 인물을 동료로 삼거나, 가진 명품의 정수를 모을 수 있습니다(적은 더 세집니다).` : '원정대를 다시 꾸려 처음 관문부터 도전할 수 있습니다.'}</p>
       <div class="row"><button type="button" class="btn seal" data-do="ok">확인</button></div>`,
       { ok: () => { X = null; saveX(); realmSheet(back); } });
