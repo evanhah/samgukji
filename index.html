@@ -4203,9 +4203,9 @@ const Camp = (() => {
   /* ───── 무한의 탑 ─────
      층마다 전투 한 번, 열 층마다 관문. 내 장수 여섯이 병력 상한을 채워 들어가(도시의 병력은 쓰지 않는다) 질 때까지 오른다.
      층 보상인 전공은 나선 장수 모두가 똑같이 받는다 — 센 장수가 끌어 주고 덜 키운 장수가 크게 하려는 것이다.
-     이번 판에서 처음 넘는 층은 전액, 다시 넘는 층은 30%. 기록(C.towerTop)은 판마다 새로 시작하고, 넘은 구간의 첫 층(11·21…)에서 다시 시작할 수 있다.
+     이번 판에서 처음 넘는 층은 전액, 다시 넘는 층은 절반. 기록(C.towerTop)은 판마다 새로 시작하고, 넘은 구간의 첫 층(11·21…)에서 다시 시작할 수 있다.
      적은 그 판의 장수들 가운데서 나오고(층이 오를수록 센 얼굴), 세기는 지금 회차와 달수를 따르며 층마다 병력 +4%, 능력치 +0.5씩 는다. 관문은 사당의 옛 영웅이 지킨다. */
-  const TW = { party: 6, days: 15, morale: 80, span: 10, base: 0.6, troops: 0.04, stat: 0.5, merit: 40, meritUp: 8, boss: 3, again: 0.3, heal: 0.5, gold: 2000, goldUp: 2000, sealEvery: 20, bossTroops: 1.3, bossBulk: 1.5, rate: 1, // rate: 전공을 한꺼번에 올리고 내리는 배율
+  const TW = { party: 6, days: 15, morale: 80, span: 10, base: 0.6, troops: 0.04, stat: 0.5, merit: 40, meritUp: 8, boss: 3, again: 0.5, heal: 0.5, gold: 2000, goldUp: 2000, sealEvery: 20, bossTroops: 1.3, bossBulk: 1.5, rate: 1, // rate: 전공을 한꺼번에 올리고 내리는 배율
     fields: ['plain', 'hill', 'river', 'pass'], themes: ['mix', 'cav', 'arc', 'sage'], themeName: { mix: '고른 편성', cav: '기병 위주', arc: '궁병 위주', sage: '책사 위주' } };
   const twBoss = n => n % TW.span === 0;
   const twFirst = (C, n) => n > (C.towerTop || 0);
@@ -7832,7 +7832,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 17:35'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.21 17:45'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
