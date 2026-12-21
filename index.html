@@ -3925,7 +3925,35 @@ const Camp = (() => {
 
   /* ---------- 인사 ---------- */
   /* 단련: 전공으로 능력치를 올린다. 지금은 처음 수치에서 +8까지 */
-  const trainCost = (C, id, k) => 80 + 20 * (C.off[id].up[k] || 0);
+  const trainCostAt = n => 80 + 20 * n;
+  const trainCost = (C, id, k) => trainCostAt(C.off[id].up[k] || 0);
+  /* 모두 단련: 장수마다 가진 전공으로 알아서 올린다.
+     주특기(타고난 무력·지력 가운데 높은 쪽)와 지휘를 낮은 쪽부터 번갈아 올리고, 둘 다 상한에 닿으면 나머지 하나(무력·지력)를 올린다. 정치·매력은 건드리지 않는다.
+     상한에 닿은 능력치가 있고 돌파할 전공이 모여 있는 장수는, 돌파에 쓸 전공을 남긴다. */
+  function trainPlan(C, id) {
+    const o = C.off[id], base = D.OFF[id] || {}, cap = capUp(C, id), up = Object.assign({}, o.up), step = o.brk || 0;
+    const main = (base.int || 0) > (base.war || 0) ? 'int' : 'war', sub = main === 'war' ? 'int' : 'war';
+    const hold = step >= BREAK.steps ? 0 : BREAK.merit[step];
+    let merit = o.merit || 0, cost = 0, n = 0; const ups = {};
+    const atCap = () => Object.keys(D.STATS).some(k => (up[k] || 0) >= cap);
+    const full = k => (up[k] || 0) >= cap;
+    const can = k => !full(k) && merit - trainCostAt(up[k] || 0) >= (hold && atCap() && merit >= hold ? hold : 0);
+    for (;;) {
+      const k = [main, 'lead'].filter(can).sort((x, y) => (up[x] || 0) - (up[y] || 0))[0] || (full(main) && full('lead') && can(sub) ? sub : null);
+      if (!k) break;
+      const c = trainCostAt(up[k] || 0); merit -= c; cost += c; up[k] = (up[k] || 0) + 1; ups[k] = (ups[k] || 0) + 1; n++;
+    }
+    return { id, ups, n, cost };
+  }
+  function trainAllPlan(C, ids) {
+    const list = ids.filter(id => C.off[id] && C.off[id].faction === D.PLAYER).map(id => trainPlan(C, id)).filter(x => x.n);
+    return { list, who: list.length, n: list.reduce((a, x) => a + x.n, 0), cost: list.reduce((a, x) => a + x.cost, 0) };
+  }
+  function trainAll(C, ids) {
+    const p = trainAllPlan(C, ids);
+    for (const x of p.list) { const o = C.off[x.id]; o.merit -= x.cost; for (const k in x.ups) o.up[k] = (o.up[k] || 0) + x.ups[k]; }
+    return p;
+  }
   const canTrain = (C, id, k) => (C.off[id].up[k] || 0) < capUp(C, id) && C.off[id].merit >= trainCost(C, id, k);
   function train(C, id, k) {
     if (!canTrain(C, id, k)) return false;
@@ -4420,7 +4448,7 @@ const Camp = (() => {
     newGame, stat, statParts, gearOf, traitsOf, officers, neighbors, fieldBetween, citiesOf, squadCap, allot, commander, defenders, marchPlan, march, settle, endMonth, preview, aiWar, note,
     mor, trainer, drillGain, drill, hire, canInvest, invest, steward, discount, hireRate, investCost, armsCost, buyArms, buyState, buy, surrenderChance, cancelBattle, learnState, learn,
     fieldable, pactOn, envoy, pactChance, pactState, offerPact, breakPact, dateOf, power, UPKEEP, incomeOf, upkeepOf,
-    HOLD, planInvasion, defensePlan, defend, giveUp, trainCost, canTrain, train, recruiter, recruitChance, recruit, move };
+    HOLD, planInvasion, defensePlan, defend, giveUp, trainCost, canTrain, train, trainPlan, trainAllPlan, trainAll, recruiter, recruitChance, recruit, move };
 })();
 if (typeof module !== 'undefined') module.exports = Camp;
 
@@ -7832,6 +7860,9 @@ if (typeof module !== 'undefined') module.exports = Art32;
       const e = Camp.enhState(C, id, sl);
       return `<button type="button" class="tbtn${e.special ? ' star' : ''}" data-do="enh" data-id="${id}" data-slot="${sl}"${e.ok ? '' : ' disabled'}><b>${D.SLOTS[sl]} +${e.lv}</b><i>${!e.has ? '장비 없음' : e.last ? '회차 상한' : `금 ${fmt(e.cost)}`}</i></button>`;
     }).join('')}</div></div>`;
+    /* 모두 단련: 내 장수 모두가 가진 전공으로 알아서 단련한다(보기가 '단련 가능'이든 '전체'든 같다) */
+    const trainAllBar = () => { const p = Camp.trainAllPlan(C, mineAll());
+      return `<div class="row" style="margin:6px 0 10px"><button type="button" class="btn seal" data-do="trainAll"${p.n ? '' : ' disabled'}>${p.n ? `모두 단련: ${p.who}명 · +${p.n}단계 · 전공 ${fmt(p.cost)}` : '모두 단련: 올릴 것이 없습니다'}</button></div>${m.msg ? `<p class="note" style="color:#f5cf58">${m.msg}</p>` : ''}`; };
     /* 자리별 전체 강화: 명성이 높은 장수부터(목록 순서 그대로) 가진 금 안에서 상한까지 */
     const enhOrder = () => mineAll().sort((a, b) => (C.off[b].fame || 0) - (C.off[a].fame || 0) || C.off[b].merit - C.off[a].merit || st(b, 'lead') - st(a, 'lead'));
     const enhAllBar = () => `<div class="trow"><div class="tb four">${SL.map(sl => { const p = Camp.enhPlan(C, sl, enhOrder());
@@ -7857,7 +7888,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
         : t === 'art' ? '지금 익힐 수 있는 계략이 없습니다. 조건(지력, 계략을 쓴 횟수)을 채우고 전공과 금이 있어야 합니다.'
         : t === 'enh' ? '지금 강화할 수 있는 장비가 없습니다. 장비를 끼운 장수가 있고 금이 있어야 합니다.'
         : '지금 돌파하거나 초월할 수 있는 장수가 없습니다. 능력치 하나를 상한까지 단련하면 돌파할 수 있습니다.';
-      const note = t === 'train' ? ''
+      const note = t === 'train' ? `<b>모두 단련</b>은 내 장수 모두를 가진 전공으로 한꺼번에 단련합니다. 장수마다 주특기(타고난 무력·지력 가운데 높은 쪽)와 지휘를 낮은 쪽부터 번갈아 올리고, 둘 다 상한에 닿으면 나머지 하나(무력·지력)를 올립니다. 정치·매력은 올리지 않습니다. 능력치 하나가 상한에 닿았고 돌파할 전공이 모인 장수는 그 전공을 남겨 둡니다. `
         : t === 'rank' ? `승급하면 한 단계마다 주는 피해 +${Math.round(Game.TIER.atk * 100)}%, 받는 피해 −${Math.round(Game.TIER.def * 100)}%, 그 병과 기술의 위력 +${Math.round(D.SKILL_TIER * 100)}%입니다. ${ELITE_NOTE} ${PATH_NOTE} `
         : t === 'art' ? `${ART_NOTE} `
         : t === 'enh' ? `${ENH_ALL} 한 단계마다 / 세 번째 단계에서 — 무기: 무력 +${EN.war}·치명 +${pc(EN.crit)}%p / 모든 공격 +${pc(EN.atk)}%. 말: 지휘 +${EN.lead} / 이동 +${EN.move}. 갑옷: 받는 피해 −${pc(EN.armor)}%p / 막기 ${pc(EN.dodge)}%. 병서: 책의 능력치 +${EN.book} / 재기(병력이 절반 이하가 되는 순간 강화 단계 × ${pc(EN.revive)}%의 확률로 잃은 병력의 절반 회복, 전투당 한 번만 굴림). 다음 회차의 세 번째 단계에서는 공격 +${pc(EN.atkStep)}%p, 막기 +${pc(EN.dodgeStep)}%p, 재기에 사기 +${EN.morale[1]}이 더 붙습니다. `
@@ -7867,13 +7898,15 @@ if (typeof module !== 'undefined') module.exports = Art32;
         <div class="seg" role="tablist" aria-label="육성 종류">${tabBtn('train', '단련', m.count.train)}${tabBtn('rank', '병과', m.count.rank)}${tabBtn('enh', '강화', m.count.enh)}${tabBtn('art', '계략', m.count.art)}${tabBtn('brk', '돌파', m.count.brk)}</div>
         <p class="dim">${intro}</p>
         <div class="seg small" role="group" aria-label="보기"><button type="button" data-do="view" data-v="1" aria-pressed="${m.only}">${t === 'train' ? '단련 가능' : t === 'rank' ? '승급 가능' : t === 'enh' ? '강화 가능' : t === 'art' ? '습득 가능' : '지금 가능'}</button><button type="button" data-do="view" data-v="0" aria-pressed="${!m.only}">전체</button></div>
-        ${t === 'enh' ? enhAllBar() : t === 'art' ? artGuide() : ''}
+        ${t === 'train' ? trainAllBar() : t === 'enh' ? enhAllBar() : t === 'art' ? artGuide() : ''}
         ${m.list.map(t === 'train' ? trainRow : t === 'rank' ? rankRow : t === 'enh' ? enhRow : t === 'art' ? artRow : brkRow).join('') || `<p class="dim">${empty}</p>`}
         <p class="note">${note}이름을 누르면 그 장수의 장비·병과·기술을 봅니다.</p>
         <div class="row"><button type="button" class="btn" data-do="back">${back ? '뒤로' : '닫기'}</button></div>`,
         {
           back: () => { if (back) back(); else { close(); refresh(); } },
-          tab: b => { if (m.tab === b.dataset.v) return; m.tab = b.dataset.v; m.only = true; fill(); K.Snd.play('select'); show(false); },
+          trainAll: () => { const p = Camp.trainAll(C, mineAll()); if (!p.n) return;
+            m.msg = `장수 ${p.who}명의 능력치를 모두 ${p.n}단계 올렸습니다(전공 ${fmt(p.cost)}).`; K.Snd.play('win'); saveC(); render(); fill(); show(false); },
+          tab: b => { if (m.tab === b.dataset.v) return; m.tab = b.dataset.v; m.only = true; m.msg = ''; fill(); K.Snd.play('select'); show(false); },
           view: b => { m.only = b.dataset.v === '1'; fill(); K.Snd.play('select'); show(false); },
           up: b => { if (Camp.train(C, b.dataset.id, b.dataset.k)) { K.Snd.play('select'); count(); saveC(); render(); show(true); } },
           rank: b => promoteFlow(b.dataset.id, b.dataset.t, () => { count(); show(true); }),
@@ -7943,7 +7976,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.21 22:25'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.21 23:55'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
@@ -8041,6 +8074,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
           </ul>
           <h3>육성</h3>
           <ul>
+            <li>육성 창 단련 탭의 <b>모두 단련</b>은 내 장수 모두를 가진 전공으로 한꺼번에 단련합니다(주특기와 지휘부터, 정치·매력은 빼고, 돌파할 전공은 남기고).</li>
             <li>전투에서 얻은 전공으로 장수를 단련해 능력치를 올립니다. 금으로는 특기를 익힙니다. 도시를 고르지 않았을 때의 '육성'이나 인사 창의 '전체 육성'에서 세력의 모든 장수를 한 화면에 놓고 단련하고 병종을 승급합니다.</li>
             <li>능력치 하나를 상한까지 단련하면 돌파할 수 있습니다. 초월한 장수의 무력이 ${D.GOD.need} 이상이면 전투마다 한 번 신살기를 씁니다(필살기의 두 배가 넘는 방어 불능의 일격 + 파갑). 돌파 세 번을 마친 장수는 천명을 써서 초월하고, 초월한 뒤에는 천명과 금으로 초월 강화(+${Camp.ASC.up.max}까지)를 합니다. 초월하는 장수의 수에는 제한이 없습니다. 천명은 한 세력을 멸망시킬 때마다 하나 얻습니다.</li>
             <li>초월할 때 다섯 갈래(패왕·무신·신산·명재상·인망) 가운데 하나를 <b>고릅니다</b>. 장수 창에서 천명 ${Camp.ASC.rekind}개로 바꿀 수 있습니다. 명재상은 머무는 도시의 유지비를 줄이고 수입을 늘리며, 인망은 총대장일 때 아군의 처음 군기를 올리고 원정에서 동료를 한 명 더 데려옵니다.</li>
