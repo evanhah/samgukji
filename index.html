@@ -2215,7 +2215,7 @@ const Camp = (() => {
   /* 적 장수의 성장: 여덟 달마다 지휘·무력·지력 +1(+8까지), 특화 병과의 병종은 9·23·37달째에 한 단계씩 */
   const GROW = { every: 8, max: 22, mid: [24, 6], late: [72, 5], tierFrom: 9, tierEvery: 14 }; // 적은 처음 두 해는 8달마다, 그 뒤 네 해는 6달마다, 일곱째 해부터는 5달마다 +1씩 자란다
   /* 계승 회차: 한 번 물려받을 때마다 적은 병력 +20%, 능력치 +4, 병종 한 단계 앞에서 시작한다 */
-  const ROUND = { troops: 0.25, troops0: 0.2, more: 1.25, stat: 4, gold: 500, tier: 1, squad: 6000, from: 6, stat2: 5, squad2: 8000 }; // troops: 회차마다 적 도시의 첫 병력 +25%(예전 판은 troops0 = 20%였다). more: 지상계 적 부대의 회차 병력 상한을 1.25배로(아군 도시 상한을 25만으로 올리며 함께 올렸다. 탑·사당·원정·그림자 군단은 그대로) // squad: 회차마다 적 부대의 병력 상한 +6,000(원정의 적은 따로 맞춘 XP.squad를 쓴다). 8회차부터는 회차마다 능력 +5, 상한 +8,000
+  const ROUND = { troops: 0.3, troopsWas: { 1: 0.2, 2: 0.25 }, more: 1.5, stat: 4, gold: 500, tier: 1, squad: 6000, from: 6, stat2: 5, squad2: 8000 }; // troops: 회차마다 적 도시의 첫 병력 +30%(troopsWas: 예전 셈. foeV 1 = 20%, 2 = 25%). more: 지상계 적 부대의 회차 병력 상한을 1.5배로(아군 도시 상한을 25만으로 올리며 함께 올렸다. 탑·사당·원정·그림자 군단은 그대로) // squad: 회차마다 적 부대의 병력 상한 +6,000(원정의 적은 따로 맞춘 XP.squad를 쓴다). 8회차부터는 회차마다 능력 +5, 상한 +8,000
   /* flat: 예전 그대로의 셈(사당·원정의 적과 그림자 군단은 8회차부터의 가속을 받지 않는다) */
   const roundStat = (p, flat) => (flat ? ROUND.stat * (p || 0) : ROUND.stat * Math.min(p || 0, ROUND.from) + ROUND.stat2 * Math.max(0, (p || 0) - ROUND.from));
   const roundSquad = (C, flat) => { const p = C.plus || 0; return C.squad ? C.squad * p : flat || C.noFoeGear ? ROUND.squad * p : (ROUND.squad * Math.min(p, ROUND.from) + ROUND.squad2 * Math.max(0, p - ROUND.from)) * (C.plainFoe ? 1 : ROUND.more); };
@@ -2372,10 +2372,10 @@ const Camp = (() => {
     applyShadow(C);
     applyGuests(C);
     D.PLAYER = C.me || 'liu';
-    if (C.foeV !== 2) { // 적 병력을 올리기 전에 시작한 판: 적 도시의 병력을 새 셈만큼 한 번 맞춘다(끝난 판은 그대로)
-      const p = C.plus || 0, f = (1 + ROUND.troops * p) / (1 + ROUND.troops0 * p);
+    if (C.foeV !== 3) { // 적 병력을 올리기 전에 시작한 판: 적 도시의 병력을 새 셈만큼 한 번 맞춘다(끝난 판은 그대로)
+      const p = C.plus || 0, f = (1 + ROUND.troops * p) / (1 + ROUND.troopsWas[C.foeV === 2 ? 2 : 1] * p);
       if (p > 0 && C.cities && !C.won && !C.lost && !C.noFoeGear) for (const id in C.cities) if (C.cities[id].owner !== D.PLAYER) C.cities[id].troops = Math.round(C.cities[id].troops * f / 100) * 100;
-      C.foeV = 2;
+      C.foeV = 3;
     }
     for (const id in D.OFF) if (!C.off[id]) { const o = D.OFF[id]; C.off[id] = blank(o); if (o.guest) C.off[id].arts = (o.arts || []).slice(); } // 뒤에 더해진 장수
     if (!C.relic) C.relic = initRelics(C); // 명품이 생기기 전에 시작한 판
@@ -2457,7 +2457,7 @@ const Camp = (() => {
       for (const g of C.guests) { C.off[g] = blank(D.OFF[g]); C.off[g].arts = (D.XOFF[g].arts || []).slice(); }
     }
     for (const id in C.off) if (C.off[id].faction === me) inherit(C, id);
-    C.relic = initRelics(C, opts.relics); C.foeV = 2;
+    C.relic = initRelics(C, opts.relics); C.foeV = 3;
     C.relicUp = Object.assign({}, (opts.rup || {}).lv); C.essence = Object.assign({}, (opts.rup || {}).ess);
     return C;
   }
@@ -7982,7 +7982,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.22 00:45'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.22 11:40'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
