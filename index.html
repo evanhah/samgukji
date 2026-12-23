@@ -4823,6 +4823,8 @@ const Camp = (() => {
       for (const u of S.units) if (u.side === 'ally' && X.troops[u.id] !== undefined) X.troops[u.id] = u.dead || u.gone ? 0 : u.troops;
       X.merit = X.merit || {}; // 원정에서 세운 전공(전투마다 더해 간다)
       for (const m of G.merits(S)) if (m.total > 0) X.merit[m.id] = (X.merit[m.id] || 0) + Math.round(m.total * XP.merit);
+      X.used = X.used || {}; // 원정에서 계략을 쓴 횟수(특수 계략의 조건): 전공처럼 전투마다 더해 간다
+      for (const u of S.units) if (u.side === 'ally' && X.troops[u.id] !== undefined && u.stat && u.stat.used) { const t = X.used[u.id] = X.used[u.id] || {}; for (const k in u.stat.used) t[k] = (t[k] || 0) + u.stat.used[k]; }
       const pay = C ? xPay(C, X) : null; // 사당처럼 전투가 끝날 때마다 본게임의 장수들에게 들인다
       if (!pay) lines.push('이 전투의 전공은 원정이 끝날 때 받습니다');
       else if (pay.merit) lines.push(pay.banked ? `전공 합계 ${pay.merit.toLocaleString('ko-KR')} — 통일을 마친 판이라 맡겨 둡니다(다음 회차에 받습니다)` : `전공 합계 ${pay.merit.toLocaleString('ko-KR')} — 지금 판의 장수들이 바로 받았습니다`);
@@ -4917,6 +4919,10 @@ const Camp = (() => {
       if (C.won) { C.bank = C.bank || {}; C.bank[id] = (C.bank[id] || 0) + n; } else { o.merit = (o.merit || 0) + n; o.fame = (o.fame || 0) + n; }
       X.given[id] = (X.given[id] || 0) + n; out.merit += n; out.merits[id] = n;
     }
+    X.usedGiven = X.usedGiven || {}; // 계략을 쓴 횟수도 같은 식으로 들인다(아직 내 장수가 아닌 동료의 몫은 합류할 때)
+    for (const id in X.used || {}) { const o = C.off[id]; if (!o || o.faction !== D.PLAYER) continue;
+      const g = X.usedGiven[id] = X.usedGiven[id] || {};
+      for (const k in X.used[id]) { const n = X.used[id][k] - (g[k] || 0); if (n > 0) { o.used = Object.assign({}, o.used, { [k]: ((o.used || {})[k] || 0) + n }); g[k] = (g[k] || 0) + n; out.used = (out.used || 0) + n; } } }
     return out;
   }
 
@@ -8681,7 +8687,7 @@ if (typeof module !== 'undefined') module.exports = Art32;
       ${free.length ? `<h3>재야</h3><p class="dim">${free.map(oname).join(' · ')} · 이 도시를 차지하면 등용할 수 있습니다.</p>` : ''}
       <div class="row"><button type="button" class="btn" data-do="close">닫기</button></div>`, { close, off: b => officerSheet(b.dataset.id, () => scoutSheet(cid)) });
   }
-  const BUILD = '12.23 21:30'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
+  const BUILD = '12.23 21:50'; // 올린 때(빌드가 채운다) — 새 판이 적용됐는지 도움 창 맨 아래에서 확인한다
   function helpSheet(tab) {
     const TABS = [['basic', '기본'], ['home', '내정'], ['war', '전투'], ['off', '장수'], ['arm', '병과·장비'], ['art', '계략'], ['far', '원정·사당']];
     const m = { tab: TABS.some(t => t[0] === tab) ? tab : helpSheet.last || 'basic' };
