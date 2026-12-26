@@ -1,5 +1,5 @@
 /* 서비스 워커: 온라인이면 늘 새 판을 받아 저장해 두고(브라우저나 서버가 붙들고 있던 예전 것을 쓰지 않는다), 오프라인이면 저장해 둔 것으로 연다 */
-const CACHE = 'samgukji-ee60ca6a1c';
+const CACHE = 'samgukji-382574ad0a';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
